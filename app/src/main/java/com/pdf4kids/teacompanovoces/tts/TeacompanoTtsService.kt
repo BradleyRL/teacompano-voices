@@ -19,8 +19,12 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class TeacompanoTtsService : TextToSpeechService() {
 
-    private lateinit var engineManager: NeuralTtsEngineManager
-    private lateinit var prefsRepository: VoicePreferencesRepository
+    private val engineManager: NeuralTtsEngineManager by lazy {
+        NeuralTtsEngineManager.getInstance(applicationContext)
+    }
+    private val prefsRepository: VoicePreferencesRepository by lazy {
+        VoicePreferencesRepository.getInstance(applicationContext)
+    }
 
     private val activeToken = AtomicInteger(0)
 
@@ -34,9 +38,10 @@ class TeacompanoTtsService : TextToSpeechService() {
     private var currentVariant = ""
 
     override fun onCreate() {
+        // TextToSpeechService.onCreate() llama a onLoadLanguage()/onIsLanguageAvailable() antes de retornar.
+        engineManager
+        prefsRepository
         super.onCreate()
-        engineManager = NeuralTtsEngineManager.getInstance(applicationContext)
-        prefsRepository = VoicePreferencesRepository.getInstance(applicationContext)
     }
 
     override fun onIsLanguageAvailable(lang: String?, country: String?, variant: String?): Int {
@@ -161,10 +166,7 @@ class TeacompanoTtsService : TextToSpeechService() {
         }
 
         var synthesisHadError = false
-        val defaultRate = com.pdf4kids.teacompanovoces.model.VoiceCatalog
-            .findById(resolvedVoiceId)
-            ?.defaultPreviewRate
-            ?: prefs.baseSpeechRate
+        val defaultRate = engineManager.getDefaultRate(resolvedVoiceId)
         val started = engineManager.synthesizeStreaming(
             text = text,
             voiceId = resolvedVoiceId,
