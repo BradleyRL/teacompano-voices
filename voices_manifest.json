@@ -6,7 +6,7 @@
     "noise_scale": 0.42,
     "noise_scale_w": 0.35,
     "length_scale": 1.00,
-    "default_rate": 0.80
+    "default_rate": 0.75
   },
   "boy_neural": {
     "version": 2,
