@@ -24,8 +24,11 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipInputStream
+import kotlin.math.PI
+import kotlin.math.cos
 import org.json.JSONObject
 
 /**
@@ -397,15 +400,16 @@ class NeuralTtsEngineManager private constructor(context: Context) {
 
         for (idx in sentences.indices) {
             if (shouldStop()) return false
-            val rawSentence = sentences[idx]
-            val part = if (rawSentence.last() in charArrayOf('.', '!', '?', ',', ';', ':')) {
-                rawSentence
+            val preparedSentence = normalizeAacShortSentence(sentences[idx])
+            val part = if (preparedSentence.last() in charArrayOf('.', '!', '?', ',', ';', ':')) {
+                preparedSentence
             } else {
-                "$rawSentence."
+                "$preparedSentence."
             }
+            val plan = buildShortSpeechPlan(preparedSentence, effectiveSpeed)
             val audio = synchronized(generateLock) {
                 if (shouldStop()) return false
-                runCatching { engine.generate(part, 0, effectiveSpeed) }.getOrNull()
+                runCatching { engine.generate(part, 0, plan.speed) }.getOrNull()
             } ?: continue
 
             if (audio.samples.isEmpty() || shouldStop()) continue
@@ -414,7 +418,14 @@ class NeuralTtsEngineManager private constructor(context: Context) {
                 ?: audio.sampleRate.takeIf { it > 0 }
                 ?: DEFAULT_SAMPLE_RATE
 
-            val samples = audio.samples.copyOf()
+            var samples = audio.samples.copyOf()
+            if (plan.minDurationMs > 0) {
+                val currentMs = samples.size * 1000f / sampleRate
+                if (currentMs < plan.minDurationMs && currentMs > 40f) {
+                    val factor = (plan.minDurationMs / currentMs).coerceAtMost(plan.maxStretchFactor)
+                    samples = stretchShortSpeechWsola(samples, factor, sampleRate)
+                }
+            }
             applyEdgeFade(samples, sampleRate)
 
             if (!started) {
@@ -557,12 +568,157 @@ class NeuralTtsEngineManager private constructor(context: Context) {
         .map { it.trim() }
         .filter { it.isNotEmpty() }
 
+    private data class ShortSpeechPlan(
+        val speed: Float,
+        val minDurationMs: Int,
+        val maxStretchFactor: Float
+    )
+
+    private fun normalizeAacShortSentence(sentence: String): String {
+        val tokens = sentence.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (tokens.size != 1) return sentence
+        val raw = tokens[0]
+        val endPunct = if (raw.last() in charArrayOf('.', '!', '?', ',', ';', ':')) raw.last().toString() else ""
+        val core = if (endPunct.isNotEmpty()) raw.dropLast(1) else raw
+        val letters = core.filter { it.isLetter() }
+        if (letters.isEmpty()) return sentence
+
+        val normalizedCase = if (letters.length >= 2 && letters.all { it.isUpperCase() }) {
+            core.lowercase(Locale.ROOT).replaceFirstChar { it.titlecase(Locale.ROOT) }
+        } else {
+            core
+        }
+        val accentTarget = STANDALONE_AAC_ACCENTS[normalizedCase.lowercase(Locale.ROOT)]
+        val finalCore = if (accentTarget != null) {
+            if (normalizedCase.first().isUpperCase()) {
+                accentTarget.replaceFirstChar { it.titlecase(Locale.ROOT) }
+            } else {
+                accentTarget
+            }
+        } else {
+            normalizedCase
+        }
+        return "$finalCore$endPunct"
+    }
+
+    private fun buildShortSpeechPlan(sentence: String, baseSpeed: Float): ShortSpeechPlan {
+        val words = sentence.trim().split(Regex("\\s+")).filter { it.any { c -> c.isLetter() } }
+        if (words.size == 1) {
+            val syllables = countSpanishSyllables(words[0])
+            return when {
+                syllables <= 1 -> ShortSpeechPlan(
+                    speed = (baseSpeed * 0.55f).coerceAtLeast(0.38f),
+                    minDurationMs = 340,
+                    maxStretchFactor = 1.95f
+                )
+                syllables == 2 -> ShortSpeechPlan(
+                    speed = (baseSpeed * 0.80f).coerceAtLeast(0.48f),
+                    minDurationMs = 420,
+                    maxStretchFactor = 1.50f
+                )
+                else -> ShortSpeechPlan(speed = baseSpeed, minDurationMs = 0, maxStretchFactor = 1f)
+            }
+        }
+        val totalLetters = words.sumOf { w -> w.count { it.isLetter() } }
+        if (words.size == 2 && totalLetters <= 10) {
+            return ShortSpeechPlan(
+                speed = (baseSpeed * 0.88f).coerceAtLeast(0.55f),
+                minDurationMs = 0,
+                maxStretchFactor = 1f
+            )
+        }
+        return ShortSpeechPlan(speed = baseSpeed, minDurationMs = 0, maxStretchFactor = 1f)
+    }
+
+    private fun countSpanishSyllables(word: String): Int {
+        val clean = word.lowercase(Locale.ROOT).filter { it.isLetter() }
+        if (clean.isEmpty()) return 0
+        val strong = setOf('a', 'e', 'o', 'á', 'é', 'ó', 'í', 'ú')
+        val allVowels = setOf('a', 'e', 'o', 'u', 'i', 'y', 'á', 'é', 'í', 'ó', 'ú', 'ü')
+        var syllables = 0
+        var i = 0
+        while (i < clean.length) {
+            val ch = clean[i]
+            val isVowel = ch in allVowels && (ch != 'y' || i == clean.lastIndex)
+            if (!isVowel) {
+                i++
+                continue
+            }
+            syllables++
+            i++
+            while (i < clean.length) {
+                val next = clean[i]
+                val prev = clean[i - 1]
+                val nextIsVowel = next in allVowels && (next != 'y' || i == clean.lastIndex)
+                if (!nextIsVowel) break
+                if (prev in strong && next in strong) break
+                i++
+            }
+        }
+        return maxOf(1, syllables)
+    }
+
+    private fun stretchShortSpeechWsola(samples: FloatArray, factor: Float, sampleRate: Int): FloatArray {
+        val win = ((sampleRate * 0.028f).toInt() and -2).coerceAtLeast(128)
+        if (factor <= 1.03f || samples.size <= win + 64) return samples
+        val half = win / 2
+        val hs = half
+        val ha = (hs / factor).toInt().coerceAtLeast(16)
+        val search = (sampleRate * 0.012f).toInt()
+        val hann = FloatArray(win) { k ->
+            0.5f * (1f - cos(2f * PI.toFloat() * k / (win - 1)))
+        }
+        val outLen = (samples.size * factor).toInt() + win
+        val out = FloatArray(outLen)
+        val norm = FloatArray(outLen)
+
+        for (k in 0 until win) {
+            out[k] += samples[k] * hann[k]
+            norm[k] += hann[k]
+        }
+        var inPos = ha
+        var outPos = hs
+        while (inPos + win < samples.size && outPos + win < outLen) {
+            val lo = (inPos - search).coerceAtLeast(0)
+            val hi = (inPos + search).coerceAtMost(samples.size - win)
+            var bestC = inPos
+            var bestCorr = Float.NEGATIVE_INFINITY
+            var c = lo
+            while (c <= hi) {
+                var corr = 0f
+                for (k in 0 until half) {
+                    corr += out[outPos + k] * samples[c + k]
+                }
+                if (corr > bestCorr) {
+                    bestCorr = corr
+                    bestC = c
+                }
+                c += 2
+            }
+            for (k in 0 until win) {
+                out[outPos + k] += samples[bestC + k] * hann[k]
+                norm[outPos + k] += hann[k]
+            }
+            inPos = bestC + ha
+            outPos += hs
+        }
+        val finalLen = (outPos + half).coerceAtMost(outLen)
+        val result = FloatArray(finalLen)
+        for (i in 0 until finalLen) {
+            result[i] = if (norm[i] > 1e-4f) (out[i] / norm[i]).coerceIn(-1f, 1f) else 0f
+        }
+        return result
+    }
+
     private fun applyEdgeFade(samples: FloatArray, sampleRate: Int) {
-        val fadeIn = minOf((sampleRate * 0.015f).toInt(), samples.size / 4)
+        val isShort = samples.size < sampleRate * 0.5f
+        val fadeInSec = if (isShort) 0.008f else 0.015f
+        val fadeOutSec = if (isShort) 0.025f else 0.050f
+        val fadeIn = minOf((sampleRate * fadeInSec).toInt(), samples.size / 8)
         for (i in 0 until fadeIn) {
             samples[i] *= i.toFloat() / fadeIn.toFloat()
         }
-        val fadeOut = minOf((sampleRate * 0.050f).toInt(), samples.size / 4)
+        val fadeOut = minOf((sampleRate * fadeOutSec).toInt(), samples.size / 6)
         for (i in 0 until fadeOut) {
             val idx = samples.size - 1 - i
             samples[idx] *= i.toFloat() / fadeOut.toFloat()
@@ -617,6 +773,18 @@ class NeuralTtsEngineManager private constructor(context: Context) {
         private const val SHARED_ESPEAK_DIR = "voz_infantil_es"
         private const val MIN_MODEL_BYTES = 50_000_000L
         private const val DEFAULT_SAMPLE_RATE = 22050
+        private val STANDALONE_AAC_ACCENTS = mapOf(
+            "si" to "sí",
+            "tu" to "tú",
+            "el" to "él",
+            "mi" to "mí",
+            "te" to "té",
+            "mas" to "más",
+            "se" to "sé",
+            "de" to "dé",
+            "mama" to "mamá",
+            "papa" to "papá"
+        )
         private const val MANIFEST_URL =
             "https://raw.githubusercontent.com/BradleyRL/teacompano-voices/main/voices_manifest.json"
 
