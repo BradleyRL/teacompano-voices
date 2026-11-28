@@ -424,7 +424,8 @@ class NeuralTtsEngineManager private constructor(context: Context) {
                 started = true
                 onStart(sampleRate)
                 if (shouldStop()) return false
-                onPcmChunk(floatToPcm16Le(FloatArray((sampleRate * 0.15f).toInt())))
+                val leadInSec = if (sentences.size == 1 && preparedSentence.length <= 20) 0.30f else 0.20f
+                onPcmChunk(floatToPcm16Le(FloatArray((sampleRate * leadInSec).toInt())))
             } else {
                 onPcmChunk(floatToPcm16Le(FloatArray((sampleRate * 0.35f).toInt())))
             }
@@ -561,8 +562,9 @@ class NeuralTtsEngineManager private constructor(context: Context) {
         .filter { it.isNotEmpty() }
 
     private fun normalizeAacShortSentence(sentence: String): String {
-        val tokens = sentence.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-        if (tokens.size != 1) return sentence
+        val cleaned = sentence.trim().trim('"', '\'', '(', ')', '[', ']', ' ')
+        val tokens = cleaned.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (tokens.size != 1) return cleaned.ifEmpty { sentence }
         val raw = tokens[0]
         val endPunct = if (raw.last() in charArrayOf('.', '!', '?', ',', ';', ':')) raw.last().toString() else ""
         val core = if (endPunct.isNotEmpty()) raw.dropLast(1) else raw
@@ -597,14 +599,14 @@ class NeuralTtsEngineManager private constructor(context: Context) {
             val syllables = countSpanishSyllables(words[0])
             return when {
                 syllables <= 1 -> if (isBoyVoice) {
-                    (baseSpeed * 0.27f).coerceIn(0.25f, 0.36f)
+                    (baseSpeed * 0.18f).coerceIn(0.16f, 0.25f)
                 } else {
-                    (baseSpeed * 0.62f).coerceIn(0.42f, 0.58f)
+                    (baseSpeed * 0.48f).coerceIn(0.32f, 0.46f)
                 }
                 syllables == 2 -> if (isBoyVoice) {
-                    (baseSpeed * 0.58f).coerceIn(0.50f, 0.70f)
+                    (baseSpeed * 0.45f).coerceIn(0.38f, 0.58f)
                 } else {
-                    (baseSpeed * 0.85f).coerceIn(0.55f, 0.78f)
+                    (baseSpeed * 0.74f).coerceIn(0.48f, 0.68f)
                 }
                 else -> baseSpeed
             }
@@ -612,9 +614,9 @@ class NeuralTtsEngineManager private constructor(context: Context) {
         val totalLetters = words.sumOf { w -> w.count { it.isLetter() } }
         if (words.size == 2 && totalLetters <= 10) {
             return if (isBoyVoice) {
-                (baseSpeed * 0.72f).coerceIn(0.60f, 0.82f)
+                (baseSpeed * 0.68f).coerceIn(0.55f, 0.78f)
             } else {
-                (baseSpeed * 0.90f).coerceIn(0.62f, 0.85f)
+                (baseSpeed * 0.88f).coerceIn(0.58f, 0.80f)
             }
         }
         return baseSpeed
