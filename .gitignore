@@ -1,0 +1,14 @@
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+*.apk
+*.aab
+.DS_Store
+captures/
+.cxx/
+keystore/
+app/libs/*.aar
+app/src/main/assets/voz_infantil_es/espeak-ng-data.zip

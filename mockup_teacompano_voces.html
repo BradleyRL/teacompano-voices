@@ -1,0 +1,1377 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TEAcompaño: Voces — Mockup Interactivo (Motor TTS Android)</title>
+  <style>
+    /* ==========================================================================
+       SISTEMA DE DISEÑO (Refactoring UI + Accesibilidad Cognitiva / TEA)
+       Escala espacial: 4, 8, 12, 16, 24, 32, 48, 64 px
+       Escala tipográfica (px): 12, 14, 16, 18, 20, 24, 30, 36
+       Pesos: 500 (body/UI), 700 (emphasis/headings)
+       ========================================================================== */
+    :root {
+      --space-4: 4px;
+      --space-8: 8px;
+      --space-12: 12px;
+      --space-16: 16px;
+      --space-24: 24px;
+      --space-32: 32px;
+      --space-48: 48px;
+      --space-64: 64px;
+
+      --text-12: 12px;
+      --text-14: 14px;
+      --text-16: 16px;
+      --text-18: 18px;
+      --text-20: 20px;
+      --text-24: 24px;
+      --text-30: 30px;
+      --text-36: 36px;
+
+      --radius-sm: 12px;
+      --radius-md: 16px;
+      --radius-lg: 24px;
+      --radius-pill: 9999px;
+
+      --shadow-1: 0 1px 3px hsla(215, 25%, 15%, 0.14);
+      --shadow-2: 0 4px 6px hsla(215, 25%, 15%, 0.14);
+      --shadow-3: 0 5px 15px hsla(215, 25%, 15%, 0.16);
+      --shadow-4: 0 10px 24px hsla(215, 25%, 15%, 0.18);
+      --shadow-5: 0 15px 35px hsla(215, 25%, 15%, 0.24);
+
+      /* Grises fríos (100 -> 900) */
+      --grey-100: hsl(210, 33%, 98%);
+      --grey-200: hsl(210, 28%, 94%);
+      --grey-300: hsl(212, 24%, 86%);
+      --grey-400: hsl(214, 18%, 70%);
+      --grey-500: hsl(215, 16%, 46%);
+      --grey-700: hsl(216, 24%, 30%);
+      --grey-900: hsl(218, 36%, 16%);
+
+      /* Primario: Azul cielo sereno (TEAcompaño) */
+      --primary-100: hsl(206, 85%, 94%);
+      --primary-200: hsl(206, 78%, 84%);
+      --primary-500: hsl(206, 78%, 42%);
+      --primary-700: hsl(208, 82%, 30%);
+      --primary-900: hsl(210, 85%, 18%);
+
+      /* Positivo: Verde esmeralda suave */
+      --green-100: hsl(146, 55%, 92%);
+      --green-300: hsl(146, 48%, 70%);
+      --green-500: hsl(146, 58%, 34%);
+      --green-900: hsl(148, 64%, 18%);
+
+      /* Advertencia / Atención: Ámbar cálido */
+      --amber-100: hsl(42, 92%, 91%);
+      --amber-300: hsl(40, 82%, 68%);
+      --amber-500: hsl(36, 86%, 42%);
+      --amber-900: hsl(34, 88%, 20%);
+
+      /* Acento infantil niña (Lavanda-Rosa) y niño (Azul-Turquesa) */
+      --girl-100: hsl(332, 72%, 94%);
+      --girl-500: hsl(332, 62%, 44%);
+      --girl-900: hsl(332, 68%, 22%);
+
+      --boy-100: hsl(194, 78%, 92%);
+      --boy-500: hsl(196, 78%, 36%);
+      --boy-900: hsl(198, 82%, 20%);
+
+      /* Rojo destructivo */
+      --red-100: hsl(0, 75%, 95%);
+      --red-600: hsl(0, 72%, 44%);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      background-color: hsl(218, 28%, 16%);
+      color: var(--grey-900);
+      font-weight: 500;
+      font-size: var(--text-16);
+      line-height: 1.5;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: var(--space-16);
+      gap: var(--space-12);
+    }
+
+    .icon-svg {
+      width: 18px;
+      height: 18px;
+      flex-shrink: 0;
+      display: inline-block;
+      vertical-align: middle;
+    }
+
+    .icon-svg-lg {
+      width: 26px;
+      height: 26px;
+      flex-shrink: 0;
+    }
+
+    .icon-svg-xl {
+      width: 34px;
+      height: 34px;
+      flex-shrink: 0;
+    }
+
+    /* Barra superior del simulador */
+    .proto-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: var(--space-12);
+      background-color: hsl(218, 24%, 24%);
+      color: hsl(0, 0%, 98%);
+      padding: var(--space-8) var(--space-16);
+      border-radius: var(--radius-pill);
+      box-shadow: var(--shadow-2);
+      font-size: var(--text-14);
+    }
+
+    .proto-btn {
+      background-color: var(--primary-500);
+      color: hsl(0, 0%, 100%);
+      border: none;
+      padding: var(--space-8) var(--space-16);
+      border-radius: var(--radius-pill);
+      font-size: var(--text-14);
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .proto-btn.secondary {
+      background-color: hsl(218, 22%, 34%);
+    }
+
+    /* Marco del dispositivo Android */
+    .device-frame {
+      width: 100%;
+      max-width: 1040px;
+      height: 860px;
+      background-color: var(--grey-200);
+      border: 12px solid hsl(218, 22%, 10%);
+      border-radius: 32px;
+      box-shadow: var(--shadow-5);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      transition: max-width 0.3s ease;
+    }
+
+    .device-frame.portrait {
+      max-width: 460px;
+    }
+
+    /* Cabecera de la app */
+    .app-header {
+      background-color: hsl(0, 0%, 100%);
+      padding: var(--space-16) var(--space-24);
+      border-bottom: 2px solid var(--grey-300);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: var(--space-12);
+      flex-shrink: 0;
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: var(--space-12);
+    }
+
+    .brand-badge {
+      width: 48px;
+      height: 48px;
+      border-radius: var(--radius-md);
+      background-color: var(--primary-100);
+      border: 2px solid var(--primary-200);
+      color: var(--primary-700);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .brand-title {
+      font-size: var(--text-20);
+      font-weight: 700;
+      color: var(--grey-900);
+      line-height: 1.2;
+    }
+
+    .brand-subtitle {
+      font-size: var(--text-14);
+      color: var(--grey-500);
+      font-weight: 500;
+    }
+
+    .lang-toggle {
+      display: inline-flex;
+      background-color: var(--grey-200);
+      padding: var(--space-4);
+      border-radius: var(--radius-pill);
+      border: 2px solid var(--grey-300);
+      gap: var(--space-4);
+    }
+
+    .lang-btn {
+      border: none;
+      background: transparent;
+      color: var(--grey-700);
+      font-size: var(--text-14);
+      font-weight: 700;
+      padding: var(--space-8) var(--space-12);
+      border-radius: var(--radius-pill);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-8);
+    }
+
+    .lang-btn.active {
+      background-color: var(--primary-500);
+      color: hsl(0, 0%, 100%);
+      box-shadow: var(--shadow-1);
+    }
+
+    /* Contenido principal con scroll interno */
+    .app-content {
+      flex: 1;
+      overflow-y: auto;
+      padding: var(--space-24);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-24);
+    }
+
+    .device-frame.portrait .app-content {
+      padding: var(--space-16);
+      gap: var(--space-16);
+    }
+
+    /* ==========================================================================
+       SECCIÓN 1: BANNER DE ESTADO DEL MOTOR TTS EN ANDROID
+       ========================================================================== */
+    .engine-banner {
+      border-radius: var(--radius-lg);
+      padding: var(--space-24);
+      box-shadow: var(--shadow-2);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-16);
+      border: 2px solid var(--amber-300);
+      background-color: var(--amber-100);
+    }
+
+    .engine-banner.active-engine {
+      border-color: var(--green-300);
+      background-color: var(--green-100);
+    }
+
+    .engine-status-info {
+      display: flex;
+      align-items: flex-start;
+      gap: var(--space-16);
+      flex: 1;
+      min-width: 260px;
+    }
+
+    .status-icon-circle {
+      width: 48px;
+      height: 48px;
+      border-radius: var(--radius-pill);
+      background-color: hsl(0, 0%, 100%);
+      color: var(--amber-500);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: var(--shadow-1);
+      flex-shrink: 0;
+    }
+
+    .engine-banner.active-engine .status-icon-circle {
+      color: var(--green-500);
+    }
+
+    .engine-status-title {
+      font-size: var(--text-18);
+      font-weight: 700;
+      color: var(--amber-900);
+      margin-bottom: var(--space-4);
+    }
+
+    .engine-banner.active-engine .engine-status-title {
+      color: var(--green-900);
+    }
+
+    .engine-status-desc {
+      font-size: var(--text-14);
+      color: var(--amber-900);
+      max-width: 46em;
+    }
+
+    .engine-banner.active-engine .engine-status-desc {
+      color: var(--green-900);
+    }
+
+    .banner-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-12);
+      align-items: center;
+    }
+
+    .btn-primary {
+      background-color: var(--primary-500);
+      color: hsl(0, 0%, 100%);
+      border: 2px solid var(--primary-500);
+      padding: var(--space-12) var(--space-16);
+      border-radius: var(--radius-md);
+      font-size: var(--text-14);
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: var(--shadow-1);
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-8);
+    }
+
+    .btn-secondary {
+      background-color: hsl(0, 0%, 100%);
+      color: var(--grey-900);
+      border: 2px solid var(--grey-400);
+      padding: var(--space-12) var(--space-16);
+      border-radius: var(--radius-md);
+      font-size: var(--text-14);
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-8);
+    }
+
+    /* ==========================================================================
+       SECCIÓN 2: CATÁLOGO DE VOCES INFANTILES NEURONALES
+       ========================================================================== */
+    .section-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-12);
+      margin-bottom: var(--space-16);
+    }
+
+    .section-title {
+      font-size: var(--text-24);
+      font-weight: 700;
+      color: var(--grey-900);
+    }
+
+    .section-subtitle {
+      font-size: var(--text-14);
+      color: var(--grey-500);
+    }
+
+    .catalog-tabs {
+      display: inline-flex;
+      background-color: hsl(0, 0%, 100%);
+      border: 2px solid var(--grey-300);
+      border-radius: var(--radius-md);
+      padding: var(--space-4);
+      gap: var(--space-4);
+    }
+
+    .tab-btn {
+      border: none;
+      background: transparent;
+      color: var(--grey-700);
+      padding: var(--space-8) var(--space-16);
+      border-radius: var(--radius-sm);
+      font-size: var(--text-14);
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-8);
+    }
+
+    .tab-btn.active {
+      background-color: var(--primary-100);
+      color: var(--primary-900);
+    }
+
+    .flag-tag {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2px 6px;
+      border-radius: 6px;
+      font-size: var(--text-12);
+      font-weight: 700;
+      background-color: var(--grey-200);
+      color: var(--grey-900);
+    }
+
+    .lang-btn.active .flag-tag {
+      background-color: hsl(0, 0%, 100%);
+      color: var(--primary-700);
+    }
+
+    .voices-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: var(--space-24);
+    }
+
+    .device-frame.portrait .voices-grid {
+      grid-template-columns: 1fr;
+      gap: var(--space-16);
+    }
+
+    .voice-card {
+      background-color: hsl(0, 0%, 100%);
+      border-radius: var(--radius-lg);
+      padding: var(--space-24);
+      border: 2px solid var(--grey-300);
+      box-shadow: var(--shadow-2);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-16);
+    }
+
+    .voice-card.is-default {
+      border-color: var(--primary-500);
+      box-shadow: var(--shadow-3);
+    }
+
+    .voice-card-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: var(--space-12);
+    }
+
+    .voice-identity {
+      display: flex;
+      align-items: center;
+      gap: var(--space-16);
+    }
+
+    .voice-avatar {
+      width: 64px;
+      height: 64px;
+      border-radius: var(--radius-md);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .voice-avatar.girl {
+      background-color: var(--girl-100);
+      border: 2px solid hsl(332, 55%, 82%);
+      color: var(--girl-500);
+    }
+
+    .voice-avatar.boy {
+      background-color: var(--boy-100);
+      border: 2px solid hsl(196, 58%, 80%);
+      color: var(--boy-500);
+    }
+
+    .voice-name {
+      font-size: var(--text-20);
+      font-weight: 700;
+      color: var(--grey-900);
+    }
+
+    .voice-role {
+      font-size: var(--text-14);
+      color: var(--grey-700);
+    }
+
+    .voice-locales {
+      font-size: var(--text-12);
+      color: var(--grey-500);
+      margin-top: var(--space-4);
+    }
+
+    .status-pill {
+      padding: var(--space-4) var(--space-12);
+      border-radius: var(--radius-pill);
+      font-size: var(--text-12);
+      font-weight: 700;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-4);
+    }
+
+    .pill-ready {
+      background-color: var(--green-100);
+      color: var(--green-900);
+      border: 1px solid var(--green-300);
+    }
+
+    .pill-download {
+      background-color: var(--primary-100);
+      color: var(--primary-900);
+      border: 1px solid var(--primary-200);
+    }
+
+    .pill-soon {
+      background-color: var(--grey-200);
+      color: var(--grey-700);
+      border: 1px solid var(--grey-300);
+    }
+
+    .voice-meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-16);
+      font-size: var(--text-14);
+      color: var(--grey-700);
+      background-color: var(--grey-100);
+      padding: var(--space-12) var(--space-16);
+      border-radius: var(--radius-sm);
+    }
+
+    .meta-item {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-8);
+    }
+
+    .progress-wrap {
+      display: none;
+      flex-direction: column;
+      gap: var(--space-8);
+    }
+
+    .progress-wrap.visible {
+      display: flex;
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 12px;
+      background-color: var(--grey-200);
+      border-radius: var(--radius-pill);
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 68%;
+      background-color: var(--primary-500);
+      border-radius: var(--radius-pill);
+      transition: width 0.25s ease;
+    }
+
+    .voice-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-12);
+      margin-top: auto;
+    }
+
+    .btn-default-badge {
+      background-color: var(--primary-100);
+      color: var(--primary-900);
+      border: 2px solid var(--primary-500);
+      padding: var(--space-8) var(--space-16);
+      border-radius: var(--radius-md);
+      font-size: var(--text-14);
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .btn-danger-link {
+      background: transparent;
+      border: none;
+      color: var(--red-600);
+      font-size: var(--text-14);
+      font-weight: 700;
+      cursor: pointer;
+      margin-left: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-4);
+    }
+
+    /* ==========================================================================
+       SECCIÓN 3: LABORATORIO / PROBADOR CAA
+       ========================================================================== */
+    .lab-card {
+      background-color: hsl(0, 0%, 100%);
+      border-radius: var(--radius-lg);
+      padding: var(--space-24);
+      border: 2px solid var(--grey-300);
+      box-shadow: var(--shadow-2);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-16);
+    }
+
+    .chips-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-8);
+    }
+
+    .aac-chip {
+      background-color: var(--primary-100);
+      color: var(--primary-900);
+      border: 2px solid var(--primary-200);
+      padding: var(--space-8) var(--space-12);
+      border-radius: var(--radius-pill);
+      font-size: var(--text-14);
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .lab-textarea {
+      width: 100%;
+      min-height: 76px;
+      padding: var(--space-16);
+      border-radius: var(--radius-md);
+      border: 2px solid var(--grey-400);
+      font-family: inherit;
+      font-size: var(--text-16);
+      font-weight: 500;
+      color: var(--grey-900);
+      resize: vertical;
+    }
+
+    .lab-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-16);
+    }
+
+    .voice-picker-pills {
+      display: flex;
+      gap: var(--space-8);
+    }
+
+    .picker-pill {
+      padding: var(--space-8) var(--space-16);
+      border-radius: var(--radius-pill);
+      border: 2px solid var(--grey-300);
+      background-color: var(--grey-100);
+      color: var(--grey-700);
+      font-size: var(--text-14);
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-8);
+    }
+
+    .picker-pill.active {
+      border-color: var(--primary-500);
+      background-color: var(--primary-100);
+      color: var(--primary-900);
+    }
+
+    .slider-group {
+      display: flex;
+      align-items: center;
+      gap: var(--space-12);
+      min-width: 240px;
+      flex: 1;
+      max-width: 340px;
+    }
+
+    .slider-label {
+      font-size: var(--text-14);
+      font-weight: 700;
+      color: var(--grey-700);
+      white-space: nowrap;
+    }
+
+    input[type="range"] {
+      flex: 1;
+      accent-color: var(--primary-500);
+    }
+
+    .speaking-wave {
+      display: none;
+      align-items: center;
+      gap: var(--space-8);
+      color: var(--green-900);
+      background-color: var(--green-100);
+      padding: var(--space-8) var(--space-16);
+      border-radius: var(--radius-pill);
+      font-size: var(--text-14);
+      font-weight: 700;
+    }
+
+    .speaking-wave.visible {
+      display: inline-flex;
+    }
+
+    /* ==========================================================================
+       SECCIÓN 4: COMPATIBILIDAD DEL SISTEMA
+       ========================================================================== */
+    .compat-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: var(--space-16);
+    }
+
+    .device-frame.portrait .compat-grid {
+      grid-template-columns: 1fr;
+    }
+
+    .compat-card {
+      background-color: hsl(0, 0%, 100%);
+      border: 2px solid var(--grey-300);
+      border-radius: var(--radius-md);
+      padding: var(--space-16);
+      box-shadow: var(--shadow-1);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-8);
+    }
+
+    .compat-title {
+      font-size: var(--text-16);
+      font-weight: 700;
+      color: var(--grey-900);
+      display: flex;
+      align-items: center;
+      gap: var(--space-8);
+    }
+
+    .compat-desc {
+      font-size: var(--text-14);
+      color: var(--grey-700);
+    }
+
+    /* ==========================================================================
+       MODAL: GUÍA DE ACTIVACIÓN EN 2 PASOS
+       ========================================================================== */
+    .modal-backdrop {
+      display: none;
+      position: absolute;
+      inset: 0;
+      background-color: hsla(218, 36%, 12%, 0.65);
+      z-index: 30;
+      align-items: center;
+      justify-content: center;
+      padding: var(--space-24);
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal-card {
+      background-color: hsl(0, 0%, 100%);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-5);
+      max-width: 560px;
+      width: 100%;
+      padding: var(--space-24);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-16);
+    }
+
+    .step-box {
+      display: flex;
+      gap: var(--space-16);
+      padding: var(--space-16);
+      background-color: var(--grey-100);
+      border: 2px solid var(--grey-300);
+      border-radius: var(--radius-md);
+      align-items: flex-start;
+    }
+
+    .step-num {
+      width: 32px;
+      height: 32px;
+      border-radius: var(--radius-pill);
+      background-color: var(--primary-500);
+      color: hsl(0, 0%, 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: var(--text-16);
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .android-preview-box {
+      background-color: var(--primary-100);
+      border: 2px solid var(--primary-200);
+      border-radius: var(--radius-sm);
+      padding: var(--space-12);
+      font-size: var(--text-14);
+      color: var(--primary-900);
+    }
+
+    .hidden {
+      display: none !important;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Barra de simulación del prototipo -->
+  <div class="proto-toolbar">
+    <span><strong>Mockup Interactivo — TEAcompaño: Voces</strong></span>
+    <button class="proto-btn" onclick="toggleOrientation()" id="orientBtn">Cambiar a Vertical (Portrait)</button>
+    <button class="proto-btn secondary" onclick="toggleEngineActive()" id="engineToggleBtn">Simular Motor Activo</button>
+    <button class="proto-btn secondary" onclick="toggleSebasDownload()" id="downloadSimBtn">Simular Descarga Sebas</button>
+  </div>
+
+  <div class="device-frame" id="deviceFrame">
+
+    <!-- CABECERA -->
+    <header class="app-header">
+      <div class="brand-group">
+        <div class="brand-badge">
+          <!-- Sound wave SVG -->
+          <svg class="icon-svg-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M11 5L6 9H2v6h4l5 4V5z"/>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">TEAcompaño: Voces</h1>
+          <div class="brand-subtitle" data-i18n="appSubtitle">Motor de Voz Infantil Offline para todo Android</div>
+        </div>
+      </div>
+
+      <div class="lang-toggle" role="group" aria-label="Idioma de la interfaz">
+        <button class="lang-btn active" onclick="setUiLang('es', this)"><span class="flag-tag">ES</span> Español</button>
+        <button class="lang-btn" onclick="setUiLang('en', this)"><span class="flag-tag">EN</span> English</button>
+      </div>
+    </header>
+
+    <!-- CONTENIDO PRINCIPAL -->
+    <main class="app-content" id="appContent">
+
+      <!-- SECCIÓN 1: BANNER DE ESTADO DEL MOTOR TTS -->
+      <section class="engine-banner" id="engineBanner">
+        <div class="engine-status-info">
+          <div class="status-icon-circle" id="statusIcon">
+            <svg class="icon-svg-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+              <line x1="12" y1="9" x2="12" y2="13"/>
+              <line x1="12" y1="17" x2="12.01" y2="17"/>
+            </svg>
+          </div>
+          <div>
+            <h2 class="engine-status-title" id="statusTitle">Motor instalado, aún no seleccionado en Android</h2>
+            <p class="engine-status-desc" id="statusDesc">
+              Activa <strong>TEAcompaño: Voces</strong> como motor preferido en los ajustes del sistema para que cualquier comunicador CAA o lector hable con voz infantil offline.
+            </p>
+          </div>
+        </div>
+        <div class="banner-actions">
+          <button class="btn-primary" onclick="openGuideModal()">
+            <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+            </svg>
+            Abrir Ajustes de Texto a Voz de Android
+          </button>
+          <button class="btn-secondary" onclick="openGuideModal()">Cómo activarlo en 2 pasos</button>
+        </div>
+      </section>
+
+      <!-- SECCIÓN 2: CATÁLOGO DE VOCES INFANTILES NEURONALES -->
+      <section id="catalogSection">
+        <div class="section-header">
+          <div>
+            <h2 class="section-title" data-i18n="catalogTitle">Catálogo de Voces Neuronales</h2>
+            <p class="section-subtitle" data-i18n="catalogSub">Modelos VITS/Piper locales vía sherpa-onnx · Sin internet después de descargar</p>
+          </div>
+
+          <div class="catalog-tabs">
+            <button class="tab-btn active" id="tabEs" onclick="switchCatalogTab('es')"><span class="flag-tag">ES</span> Español (2 listas)</button>
+            <button class="tab-btn" id="tabEn" onclick="switchCatalogTab('en')"><span class="flag-tag">EN</span> English (Próximamente)</button>
+          </div>
+        </div>
+
+        <!-- TAB ESPAÑOL -->
+        <div class="voices-grid" id="gridEs">
+          <!-- ISABELLA -->
+          <article class="voice-card is-default" id="cardIsabella">
+            <div class="voice-card-top">
+              <div class="voice-identity">
+                <div class="voice-avatar girl">
+                  <!-- Child Girl Avatar SVG -->
+                  <svg class="icon-svg-xl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="8" r="4"/>
+                    <path d="M6 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2"/>
+                    <path d="M8 7c0-2.5 1.8-4 4-4s4 1.5 4 4"/>
+                  </svg>
+                </div>
+                <div>
+                  <h3 class="voice-name">Isabella</h3>
+                  <div class="voice-role">Voz Infantil de Niña · Cálida y pausada</div>
+                  <div class="voice-locales">Idiomas Android: es-ES · es-MX · es-US</div>
+                </div>
+              </div>
+              <span class="status-pill pill-ready">✓ Instalada</span>
+            </div>
+
+            <div class="voice-meta-row">
+              <span class="meta-item"><strong>60.6 MB</strong></span>
+              <span class="meta-item">• <strong>100% Offline</strong></span>
+              <span class="meta-item">• <strong>Streaming por frase</strong></span>
+            </div>
+
+            <div class="voice-actions">
+              <button class="btn-default-badge" id="defIsabellaBtn" onclick="setDefaultVoice('isabella')">★ Voz predeterminada en Español</button>
+              <button class="btn-secondary" onclick="speakSample('isabella')">
+                <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+                </svg>
+                Escuchar muestra
+              </button>
+              <button class="btn-danger-link" onclick="alert('En la app real permite liberar los 60.6 MB del modelo.')">Borrar</button>
+            </div>
+          </article>
+
+          <!-- SEBAS -->
+          <article class="voice-card" id="cardSebas">
+            <div class="voice-card-top">
+              <div class="voice-identity">
+                <div class="voice-avatar boy">
+                  <!-- Child Boy Avatar SVG -->
+                  <svg class="icon-svg-xl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="8" r="4"/>
+                    <path d="M6 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2"/>
+                  </svg>
+                </div>
+                <div>
+                  <h3 class="voice-name">Sebas</h3>
+                  <div class="voice-role">Voz Infantil de Niño · Clara y expresiva</div>
+                  <div class="voice-locales">Idiomas Android: es-ES · es-MX · es-US</div>
+                </div>
+              </div>
+              <span class="status-pill pill-download" id="sebasStatusPill">Disponible (60.6 MB)</span>
+            </div>
+
+            <div class="voice-meta-row">
+              <span class="meta-item"><strong>60.6 MB</strong></span>
+              <span class="meta-item">• <strong>100% Offline</strong></span>
+              <span class="meta-item">• <strong>Streaming por frase</strong></span>
+            </div>
+
+            <!-- Barra de progreso para estado descargando -->
+            <div class="progress-wrap" id="sebasProgressWrap">
+              <div style="display:flex; justify-content:space-between; font-size:14px; font-weight:700; color:var(--primary-900);">
+                <span>Descargando voz_infantil_es_nino.onnx...</span>
+                <span id="sebasPct">68%</span>
+              </div>
+              <div class="progress-track">
+                <div class="progress-fill" id="sebasProgressFill"></div>
+              </div>
+            </div>
+
+            <div class="voice-actions" id="sebasActions">
+              <button class="btn-primary" id="sebasDownloadBtn" onclick="toggleSebasDownload()">
+                <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+                </svg>
+                Descargar voz (60.6 MB)
+              </button>
+              <button class="btn-default-badge hidden" id="defSebasBtn" onclick="setDefaultVoice('sebas')">Elegir como predeterminada</button>
+              <button class="btn-secondary hidden" id="sebasSampleBtn" onclick="speakSample('sebas')">Escuchar muestra</button>
+              <button class="btn-danger-link hidden" id="sebasDeleteBtn" onclick="resetSebas()">Borrar</button>
+            </div>
+          </article>
+        </div>
+
+        <!-- TAB ENGLISH (PRÓXIMAMENTE) -->
+        <div class="voices-grid hidden" id="gridEn">
+          <article class="voice-card">
+            <div class="voice-card-top">
+              <div class="voice-identity">
+                <div class="voice-avatar girl">
+                  <svg class="icon-svg-xl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="8" r="4"/><path d="M6 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2"/>
+                  </svg>
+                </div>
+                <div>
+                  <h3 class="voice-name">Emma</h3>
+                  <div class="voice-role">Girl Neural Voice · Gentle &amp; clear</div>
+                  <div class="voice-locales">Android Locales: en-US · en-GB</div>
+                </div>
+              </div>
+              <span class="status-pill pill-soon">Próximamente</span>
+            </div>
+            <div class="voice-meta-row">
+              <span><strong>Arquitectura lista</strong></span>
+              <span>• <strong>100% Offline VITS</strong></span>
+            </div>
+            <div class="voice-actions">
+              <button class="btn-secondary" disabled style="opacity:0.65; cursor:not-allowed;">Próximamente · Entrenando modelo EN</button>
+            </div>
+          </article>
+
+          <article class="voice-card">
+            <div class="voice-card-top">
+              <div class="voice-identity">
+                <div class="voice-avatar boy">
+                  <svg class="icon-svg-xl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="8" r="4"/><path d="M6 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2"/>
+                  </svg>
+                </div>
+                <div>
+                  <h3 class="voice-name">Liam</h3>
+                  <div class="voice-role">Boy Neural Voice · Natural &amp; friendly</div>
+                  <div class="voice-locales">Android Locales: en-US · en-GB</div>
+                </div>
+              </div>
+              <span class="status-pill pill-soon">Próximamente</span>
+            </div>
+            <div class="voice-meta-row">
+              <span><strong>Arquitectura lista</strong></span>
+              <span>• <strong>100% Offline VITS</strong></span>
+            </div>
+            <div class="voice-actions">
+              <button class="btn-secondary" disabled style="opacity:0.65; cursor:not-allowed;">Próximamente · Entrenando modelo EN</button>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- SECCIÓN 3: LABORATORIO / PROBADOR CAA -->
+      <section class="lab-card" id="labSection">
+        <div class="section-header" style="margin-bottom:0;">
+          <div>
+            <h2 class="section-title">Pruébalo aquí · Laboratorio CAA</h2>
+            <p class="section-subtitle">Prueba frases rápidas de pictogramas o escribe cualquier texto antes de usarlas en tu comunicador</p>
+          </div>
+          <div class="speaking-wave" id="speakingWave">Reproduciendo muestra...</div>
+        </div>
+
+        <div class="chips-row">
+          <button class="aac-chip" onclick="useChip('Hola, ¿quieres jugar conmigo?')">Hola, ¿quieres jugar conmigo?</button>
+          <button class="aac-chip" onclick="useChip('Mamá, tengo hambre')">Mamá, tengo hambre</button>
+          <button class="aac-chip" onclick="useChip('Hoy vamos a ir al parque')">Hoy vamos a ir al parque</button>
+          <button class="aac-chip" onclick="useChip('Necesito ayuda, por favor')">Necesito ayuda, por favor</button>
+        </div>
+
+        <textarea class="lab-textarea" id="labInput">Hola, soy tu voz infantil de TEAcompaño. Estoy lista para hablar en tu comunicador CAA.</textarea>
+
+        <div class="lab-controls">
+          <div class="voice-picker-pills">
+            <button class="picker-pill active" id="labPickIsabella" onclick="pickLabVoice('isabella')">Isabella (Niña)</button>
+            <button class="picker-pill" id="labPickSebas" onclick="pickLabVoice('sebas')">Sebas (Niño)</button>
+          </div>
+
+          <div class="slider-group">
+            <span class="slider-label">Velocidad: <strong id="rateValue">0.90x</strong></span>
+            <input type="range" min="0.70" max="1.15" step="0.05" value="0.90" oninput="updateRate(this.value)" />
+          </div>
+
+          <button class="btn-primary" onclick="speakLab()">
+            <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+            </svg>
+            Hablar ahora
+          </button>
+        </div>
+      </section>
+
+      <!-- SECCIÓN 4: COMPATIBILIDAD DEL SISTEMA -->
+      <section>
+        <div class="section-header">
+          <div>
+            <h2 class="section-title">Compatible con todo tu dispositivo</h2>
+            <p class="section-subtitle">Al seleccionarlo como motor TTS de Android, funciona automáticamente en otras apps</p>
+          </div>
+        </div>
+
+        <div class="compat-grid">
+          <div class="compat-card">
+            <div class="compat-title">Comunicadores CAA</div>
+            <p class="compat-desc">Dale voz de niño o niña real a Asterics Grid, LetMeTalk, Cboard, PictogramAgenda y tableros de pictogramas.</p>
+          </div>
+          <div class="compat-card">
+            <div class="compat-title">TEAcompaño Historias</div>
+            <p class="compat-desc">Funciona en conjunto con la app principal de historias sociales y apoya la lectura en voz alta sin internet.</p>
+          </div>
+          <div class="compat-card">
+            <div class="compat-title">Accesibilidad y Lectores</div>
+            <p class="compat-desc">Compatible con Seleccionar para pronunciar de Android, lectores EPUB y apps educativas.</p>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- MODAL: GUÍA DE ACTIVACIÓN EN 2 PASOS -->
+    <div class="modal-backdrop" id="guideModal">
+      <div class="modal-card">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <h2 class="section-title">Cómo activar TEAcompaño: Voces</h2>
+          <button class="btn-secondary" style="padding:8px 12px;" onclick="closeGuideModal()">✕</button>
+        </div>
+
+        <p style="font-size:14px; color:var(--grey-700);">
+          Android requiere que el usuario elija el motor de voz preferido una sola vez desde los ajustes del sistema:
+        </p>
+
+        <div class="step-box">
+          <div class="step-num">1</div>
+          <div>
+            <div style="font-weight:700; color:var(--grey-900);">Abre Salida de texto a voz</div>
+            <div style="font-size:14px; color:var(--grey-700);">Toca el botón <strong>"Abrir Ajustes de Texto a Voz"</strong> o ve a <em>Ajustes → Accesibilidad → Salida de texto a voz</em>.</div>
+          </div>
+        </div>
+
+        <div class="step-box">
+          <div class="step-num">2</div>
+          <div style="width:100%;">
+            <div style="font-weight:700; color:var(--grey-900);">Elige "Motor preferido" → TEAcompaño: Voces</div>
+            <div class="android-preview-box" style="margin-top:8px;">
+              <div>( ) Servicios de voz de Google</div>
+              <div style="font-weight:700; margin-top:4px;">(*) TEAcompaño: Voces ✓</div>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex; justify-content:flex-end; gap:12px;">
+          <button class="btn-secondary" onclick="closeGuideModal()">Cerrar</button>
+          <button class="btn-primary" onclick="simulateActivateAndClose()">Ir a Ajustes de Android</button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    let engineActive = false;
+    let defaultVoice = 'isabella';
+    let sebasState = 'available'; // 'available' | 'downloading' | 'installed'
+    let labVoice = 'isabella';
+    let speechRate = 0.90;
+
+    function toggleOrientation() {
+      const frame = document.getElementById('deviceFrame');
+      const btn = document.getElementById('orientBtn');
+      frame.classList.toggle('portrait');
+      btn.textContent = frame.classList.contains('portrait')
+        ? 'Cambiar a Horizontal (Landscape)'
+        : 'Cambiar a Vertical (Portrait)';
+    }
+
+    function toggleEngineActive() {
+      engineActive = !engineActive;
+      const banner = document.getElementById('engineBanner');
+      const icon = document.getElementById('statusIcon');
+      const title = document.getElementById('statusTitle');
+      const desc = document.getElementById('statusDesc');
+      if (engineActive) {
+        banner.classList.add('active-engine');
+        icon.innerHTML = '<svg class="icon-svg-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+        title.textContent = 'Motor activo en Android (Listo para todo el sistema)';
+        desc.innerHTML = 'Todas tus apps CAA y lectores de pantalla ya pueden usar <strong>TEAcompaño: Voces</strong> 100% offline.';
+      } else {
+        banner.classList.remove('active-engine');
+        icon.innerHTML = '<svg class="icon-svg-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
+        title.textContent = 'Motor instalado, aún no seleccionado en Android';
+        desc.innerHTML = 'Activa <strong>TEAcompaño: Voces</strong> como motor preferido en los ajustes del sistema para que cualquier comunicador CAA o lector hable con voz infantil offline.';
+      }
+    }
+
+    function switchCatalogTab(tab) {
+      const tabEs = document.getElementById('tabEs');
+      const tabEn = document.getElementById('tabEn');
+      const gridEs = document.getElementById('gridEs');
+      const gridEn = document.getElementById('gridEn');
+      if (tab === 'es') {
+        tabEs.classList.add('active');
+        tabEn.classList.remove('active');
+        gridEs.classList.remove('hidden');
+        gridEn.classList.add('hidden');
+      } else {
+        tabEn.classList.add('active');
+        tabEs.classList.remove('active');
+        gridEn.classList.remove('hidden');
+        gridEs.classList.add('hidden');
+      }
+    }
+
+    function toggleSebasDownload() {
+      const wrap = document.getElementById('sebasProgressWrap');
+      const pill = document.getElementById('sebasStatusPill');
+      const dlBtn = document.getElementById('sebasDownloadBtn');
+      const defBtn = document.getElementById('defSebasBtn');
+      const sampleBtn = document.getElementById('sebasSampleBtn');
+      const delBtn = document.getElementById('sebasDeleteBtn');
+
+      if (sebasState === 'available') {
+        sebasState = 'downloading';
+        wrap.classList.add('visible');
+        pill.textContent = 'Descargando 68%';
+        dlBtn.textContent = 'Descargando...';
+        dlBtn.disabled = true;
+      } else if (sebasState === 'downloading') {
+        sebasState = 'installed';
+        wrap.classList.remove('visible');
+        pill.className = 'status-pill pill-ready';
+        pill.textContent = '✓ Instalada';
+        dlBtn.classList.add('hidden');
+        defBtn.classList.remove('hidden');
+        sampleBtn.classList.remove('hidden');
+        delBtn.classList.remove('hidden');
+      }
+    }
+
+    function resetSebas() {
+      sebasState = 'available';
+      document.getElementById('sebasProgressWrap').classList.remove('visible');
+      const pill = document.getElementById('sebasStatusPill');
+      pill.className = 'status-pill pill-download';
+      pill.textContent = 'Disponible (60.6 MB)';
+      const dlBtn = document.getElementById('sebasDownloadBtn');
+      dlBtn.classList.remove('hidden');
+      dlBtn.disabled = false;
+      dlBtn.textContent = 'Descargar voz (60.6 MB)';
+      document.getElementById('defSebasBtn').classList.add('hidden');
+      document.getElementById('sebasSampleBtn').classList.add('hidden');
+      document.getElementById('sebasDeleteBtn').classList.add('hidden');
+      setDefaultVoice('isabella');
+    }
+
+    function setDefaultVoice(voice) {
+      defaultVoice = voice;
+      const cardIsa = document.getElementById('cardIsabella');
+      const cardSeb = document.getElementById('cardSebas');
+      const btnIsa = document.getElementById('defIsabellaBtn');
+      const btnSeb = document.getElementById('defSebasBtn');
+
+      if (voice === 'isabella') {
+        cardIsa.classList.add('is-default');
+        cardSeb.classList.remove('is-default');
+        btnIsa.textContent = '★ Voz predeterminada en Español';
+        btnSeb.textContent = 'Elegir como predeterminada';
+      } else {
+        cardSeb.classList.add('is-default');
+        cardIsa.classList.remove('is-default');
+        btnSeb.textContent = '★ Voz predeterminada en Español';
+        btnIsa.textContent = 'Elegir como predeterminada';
+      }
+    }
+
+    function useChip(text) {
+      document.getElementById('labInput').value = text;
+    }
+
+    function pickLabVoice(v) {
+      labVoice = v;
+      document.getElementById('labPickIsabella').classList.toggle('active', v === 'isabella');
+      document.getElementById('labPickSebas').classList.toggle('active', v === 'sebas');
+    }
+
+    function updateRate(val) {
+      speechRate = parseFloat(val);
+      document.getElementById('rateValue').textContent = speechRate.toFixed(2) + 'x';
+    }
+
+    function speakText(text) {
+      const wave = document.getElementById('speakingWave');
+      wave.classList.add('visible');
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        const utt = new SpeechSynthesisUtterance(text);
+        utt.lang = 'es-ES';
+        utt.rate = speechRate;
+        utt.pitch = labVoice === 'isabella' ? 1.35 : 1.2;
+        utt.onend = () => wave.classList.remove('visible');
+        window.speechSynthesis.speak(utt);
+      }
+      setTimeout(() => wave.classList.remove('visible'), 2500);
+    }
+
+    function speakSample(voice) {
+      const msg = voice === 'isabella'
+        ? 'Hola, soy Isabella. Podemos leer cuentos y hablar juntos.'
+        : 'Hola, soy Sebas. Estoy listo para ayudarte a comunicarte.';
+      speakText(msg);
+    }
+
+    function speakLab() {
+      const text = document.getElementById('labInput').value.trim();
+      if (text) speakText(text);
+    }
+
+    function openGuideModal() {
+      document.getElementById('guideModal').classList.add('open');
+    }
+
+    function closeGuideModal() {
+      document.getElementById('guideModal').classList.remove('open');
+    }
+
+    function simulateActivateAndClose() {
+      if (!engineActive) toggleEngineActive();
+      closeGuideModal();
+    }
+
+    function setUiLang(lang, btn) {
+      document.querySelectorAll('.lang-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const isEn = lang === 'en';
+      document.querySelector('[data-i18n="appSubtitle"]').textContent = isEn
+        ? 'Offline Child Speech Engine for Android'
+        : 'Motor de Voz Infantil Offline para todo Android';
+      document.querySelector('[data-i18n="catalogTitle"]').textContent = isEn
+        ? 'Neural Child Voice Catalog'
+        : 'Catálogo de Voces Neuronales';
+      document.querySelector('[data-i18n="catalogSub"]').textContent = isEn
+        ? 'Local VITS/Piper models via sherpa-onnx · 100% offline after download'
+        : 'Modelos VITS/Piper locales vía sherpa-onnx · Sin internet después de descargar';
+    }
+
+    // Soporte para vistas de captura automática vía query string
+    (function initFromQuery() {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('active') === '1') toggleEngineActive();
+      if (params.get('tab') === 'en') switchCatalogTab('en');
+      if (params.get('download') === '1') toggleSebasDownload();
+      if (params.get('modal') === 'guide') openGuideModal();
+      if (params.get('portrait') === '1') toggleOrientation();
+      if (params.get('scroll') === 'lab') {
+        const scroller = document.getElementById('appContent');
+        const catalog = document.getElementById('catalogSection');
+        setTimeout(() => {
+          scroller.scrollTop = catalog.offsetTop + 120;
+        }, 50);
+      }
+    })();
+  </script>
+</body>
+</html>

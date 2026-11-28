@@ -1,0 +1,96 @@
+name: Build & Publish TEAcompaño Voces APK + AAB Release
+
+on:
+  push:
+    branches: [ "main" ]
+    tags: [ "v*" ]
+    paths:
+      - "app/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle.properties"
+      - "gradle/**"
+      - "tools/**"
+      - ".github/workflows/release.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Restaurar Keystore desde GitHub Secrets y Generar Iconos Mipmap
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "::error::Falta configurar el secret ANDROID_KEYSTORE_BASE64 en GitHub Actions."
+            exit 1
+          fi
+          mkdir -p keystore
+          echo "$ANDROID_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > keystore/teacompano-upload-key.jks
+          java tools/GenerateVocesIcons.java
+          ls -lh keystore/teacompano-upload-key.jks google_play_icon_512x512.png app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+
+      - name: Descargar sherpa-onnx AAR y espeak-ng-data
+        run: |
+          mkdir -p app/libs app/src/main/assets/voz_infantil_es
+          if [ ! -f app/libs/sherpa-onnx-1.12.9.aar ]; then
+            curl -fL -o app/libs/sherpa-onnx-1.12.9.aar "https://huggingface.co/csukuangfj/sherpa-onnx-libs/resolve/main/android/aar/sherpa-onnx-1.12.9.aar"
+          fi
+          if [ ! -f app/src/main/assets/voz_infantil_es/espeak-ng-data.zip ]; then
+            curl -fL -o app/src/main/assets/voz_infantil_es/espeak-ng-data.zip "https://drive.usercontent.google.com/download?id=1RY_8SDxY-qd01A02lAlSCqSr3nKTFkU2&export=download&confirm=t"
+          fi
+          ls -lh app/libs/ app/src/main/assets/voz_infantil_es/ app/src/main/assets/voz_infantil_es_nino/
+
+      - name: Configurar Gradle 8.7
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.7'
+
+      - name: Compilar APK y Android App Bundle (.aab) Firmados con Llave de Producción
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Faltan los secrets KEYSTORE_PASSWORD, KEY_ALIAS o KEY_PASSWORD en GitHub Actions."
+            exit 1
+          fi
+          gradle assembleRelease bundleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk TEAcompanoVoces-v1.0.0.apk
+          cp app/build/outputs/bundle/release/app-release.aab TEAcompanoVoces-v1.0.0.aab
+          ls -lh TEAcompanoVoces-v1.0.0.apk TEAcompanoVoces-v1.0.0.aab
+
+      - name: Publicar Release v1.0.0 en GitHub Releases (APK + AAB + Icono)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: "TEAcompaño: Voces v1.0.0 — APK (Instalación Directa) + AAB (Google Play Store)"
+          body: |
+            ## 🗣️ TEAcompaño: Voces (v1.0.0)
+            Motor de Voz Infantil Offline (sherpa-onnx / Piper) para todo Android y comunicadores CAA.
+
+            ### 📦 Archivos Firmados con Llave Oficial de Producción
+            - 📱 **`TEAcompanoVoces-v1.0.0.apk`**: Instalador directo para teléfonos y tablets Android.
+            - 🏪 **`TEAcompanoVoces-v1.0.0.aab`**: *Android App Bundle* oficial firmado listo para **Google Play Console**.
+            - 🎨 **`google_play_icon_512x512.png`**: Icono oficial 512×512 px.
+          draft: false
+          prerelease: false
+          files: |
+            TEAcompanoVoces-v1.0.0.apk
+            TEAcompanoVoces-v1.0.0.aab
+            google_play_icon_512x512.png
