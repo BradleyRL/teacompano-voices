@@ -1,4 +1,4 @@
-package com.pdf4kids.teacompanovoces.model
+package dev.bradstudio.teacompanovoces.model
 
 data class UiStrings(
     val appTitle: String,

@@ -1,4 +1,4 @@
-package com.pdf4kids.teacompanovoces.tts
+package dev.bradstudio.teacompanovoces.tts
 
 import android.media.AudioFormat
 import android.speech.tts.SynthesisCallback
@@ -6,8 +6,8 @@ import android.speech.tts.SynthesisRequest
 import android.speech.tts.TextToSpeech
 import android.speech.tts.TextToSpeechService
 import android.speech.tts.Voice
-import com.pdf4kids.teacompanovoces.data.VoicePreferencesRepository
-import com.pdf4kids.teacompanovoces.model.VoiceCatalog
+import dev.bradstudio.teacompanovoces.data.VoicePreferencesRepository
+import dev.bradstudio.teacompanovoces.model.VoiceCatalog
 import kotlinx.coroutines.runBlocking
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger

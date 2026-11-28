@@ -15,11 +15,11 @@ fun signingProp(name: String): String? =
         ?: localProps.getProperty(name)?.takeIf { it.isNotBlank() }
 
 android {
-    namespace = "com.pdf4kids.teacompanovoces"
+    namespace = "dev.bradstudio.teacompanovoces"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.pdf4kids.teacompanovoces"
+        applicationId = "dev.bradstudio.teacompanovoces"
         minSdk = 26
         targetSdk = 34
         versionCode = 1

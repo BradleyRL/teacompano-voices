@@ -1,11 +1,11 @@
-package com.pdf4kids.teacompanovoces
+package dev.bradstudio.teacompanovoces
 
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
-import com.pdf4kids.teacompanovoces.model.VoiceCatalog
-import com.pdf4kids.teacompanovoces.tts.NeuralTtsEngineManager
+import dev.bradstudio.teacompanovoces.model.VoiceCatalog
+import dev.bradstudio.teacompanovoces.tts.NeuralTtsEngineManager
 import java.util.Locale
 
 /**

@@ -1,4 +1,4 @@
-package com.pdf4kids.teacompanovoces.data
+package dev.bradstudio.teacompanovoces.data
 
 import android.content.Context
 import androidx.datastore.core.DataStore
@@ -7,8 +7,8 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.pdf4kids.teacompanovoces.model.UiLanguage
-import com.pdf4kids.teacompanovoces.model.VoiceCatalog
+import dev.bradstudio.teacompanovoces.model.UiLanguage
+import dev.bradstudio.teacompanovoces.model.VoiceCatalog
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map

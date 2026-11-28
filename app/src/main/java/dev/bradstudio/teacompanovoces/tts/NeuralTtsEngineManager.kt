@@ -1,4 +1,4 @@
-package com.pdf4kids.teacompanovoces.tts
+package dev.bradstudio.teacompanovoces.tts
 
 import android.content.Context
 import android.media.AudioAttributes
@@ -10,8 +10,8 @@ import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
-import com.pdf4kids.teacompanovoces.model.NeuralVoiceSpec
-import com.pdf4kids.teacompanovoces.model.VoiceCatalog
+import dev.bradstudio.teacompanovoces.model.NeuralVoiceSpec
+import dev.bradstudio.teacompanovoces.model.VoiceCatalog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

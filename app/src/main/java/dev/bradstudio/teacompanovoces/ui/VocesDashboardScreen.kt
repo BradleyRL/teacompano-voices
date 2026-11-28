@@ -1,4 +1,4 @@
-package com.pdf4kids.teacompanovoces.ui
+package dev.bradstudio.teacompanovoces.ui
 
 import android.content.res.Configuration
 import androidx.compose.foundation.BorderStroke
@@ -26,10 +26,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.pdf4kids.teacompanovoces.R
-import com.pdf4kids.teacompanovoces.data.VoicePreferences
-import com.pdf4kids.teacompanovoces.model.*
-import com.pdf4kids.teacompanovoces.tts.NeuralTtsEngineManager
+import dev.bradstudio.teacompanovoces.R
+import dev.bradstudio.teacompanovoces.data.VoicePreferences
+import dev.bradstudio.teacompanovoces.model.*
+import dev.bradstudio.teacompanovoces.tts.NeuralTtsEngineManager
 
 private object VocesColors {
     val BgCanvas = Color(0xFFEDF2F7)

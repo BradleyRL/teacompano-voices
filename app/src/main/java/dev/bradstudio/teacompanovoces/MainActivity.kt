@@ -1,4 +1,4 @@
-package com.pdf4kids.teacompanovoces
+package dev.bradstudio.teacompanovoces
 
 import android.content.Intent
 import android.os.Bundle
@@ -12,12 +12,12 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.lifecycleScope
-import com.pdf4kids.teacompanovoces.data.VoicePreferences
-import com.pdf4kids.teacompanovoces.data.VoicePreferencesRepository
-import com.pdf4kids.teacompanovoces.model.UiLanguage
-import com.pdf4kids.teacompanovoces.model.stringsFor
-import com.pdf4kids.teacompanovoces.tts.NeuralTtsEngineManager
-import com.pdf4kids.teacompanovoces.ui.VocesDashboardScreen
+import dev.bradstudio.teacompanovoces.data.VoicePreferences
+import dev.bradstudio.teacompanovoces.data.VoicePreferencesRepository
+import dev.bradstudio.teacompanovoces.model.UiLanguage
+import dev.bradstudio.teacompanovoces.model.stringsFor
+import dev.bradstudio.teacompanovoces.tts.NeuralTtsEngineManager
+import dev.bradstudio.teacompanovoces.ui.VocesDashboardScreen
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -91,7 +91,7 @@ class MainActivity : ComponentActivity() {
                         engineManager.deleteVoice(voiceId)
                     },
                     onPlaySample = { spec ->
-                        val readyWord = if (spec.gender == com.pdf4kids.teacompanovoces.model.VoiceGender.BOY) {
+                        val readyWord = if (spec.gender == dev.bradstudio.teacompanovoces.model.VoiceGender.BOY) {
                             "listo"
                         } else {
                             "lista"
