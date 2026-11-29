@@ -8,7 +8,6 @@ import android.speech.tts.TextToSpeechService
 import android.speech.tts.Voice
 import dev.bradstudio.teacompanovoces.data.VoicePreferencesRepository
 import dev.bradstudio.teacompanovoces.model.VoiceCatalog
-import kotlinx.coroutines.runBlocking
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -39,8 +38,8 @@ class TeacompanoTtsService : TextToSpeechService() {
 
     override fun onCreate() {
         // TextToSpeechService.onCreate() llama a onLoadLanguage()/onIsLanguageAvailable() antes de retornar.
-        engineManager
         prefsRepository
+        engineManager
         super.onCreate()
     }
 
@@ -78,35 +77,39 @@ class TeacompanoTtsService : TextToSpeechService() {
                 ?: "ESP"
             currentVariant = variant?.trim().orEmpty()
 
-            val prefs = runBlocking { prefsRepository.getSnapshot() }
+            val prefs = prefsRepository.getCachedSnapshot()
             val resolved = engineManager.resolveBestAvailableVoiceId(
                 requestedId = null,
                 preferredDefaultId = prefs.defaultSpanishVoiceId
             )
             if (resolved != null) {
-                engineManager.getOrCreateEngine(resolved)
+                // Precarga asíncrona para no bloquear el hilo principal del servicio al arrancar.
+                engineManager.warmUpVoice(resolved)
             }
         }
         return availability
     }
 
     override fun onGetVoices(): List<Voice> {
-        return VoiceCatalog.availableSpanishVoices().map { spec ->
-            val installed = engineManager.isVoiceDownloaded(spec.id)
-            val features = if (installed) {
-                emptySet()
-            } else {
-                setOf(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)
+        val preferredId = prefsRepository.getCachedSnapshot().defaultSpanishVoiceId
+        return VoiceCatalog.availableSpanishVoices()
+            .sortedByDescending { it.id == preferredId }
+            .map { spec ->
+                val installed = engineManager.isVoiceDownloaded(spec.id)
+                val features = if (installed) {
+                    emptySet()
+                } else {
+                    setOf(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)
+                }
+                Voice(
+                    spec.id,
+                    spec.primaryLocale,
+                    Voice.QUALITY_VERY_HIGH,
+                    Voice.LATENCY_LOW,
+                    false,
+                    features
+                )
             }
-            Voice(
-                spec.id,
-                spec.primaryLocale,
-                Voice.QUALITY_VERY_HIGH,
-                Voice.LATENCY_NORMAL,
-                false,
-                features
-            )
-        }
     }
 
     override fun onGetDefaultVoiceNameFor(lang: String?, country: String?, variant: String?): String {
@@ -114,7 +117,7 @@ class TeacompanoTtsService : TextToSpeechService() {
         if (normLang != "es" && normLang != "spa") {
             return ""
         }
-        val prefs = runBlocking { prefsRepository.getSnapshot() }
+        val prefs = prefsRepository.getCachedSnapshot()
         return engineManager.resolveBestAvailableVoiceId(
             requestedId = null,
             preferredDefaultId = prefs.defaultSpanishVoiceId
@@ -132,11 +135,8 @@ class TeacompanoTtsService : TextToSpeechService() {
         if (spec.isComingSoon || !engineManager.isVoiceDownloaded(spec.id)) {
             return TextToSpeech.ERROR
         }
-        return if (engineManager.getOrCreateEngine(spec.id) != null) {
-            TextToSpeech.SUCCESS
-        } else {
-            TextToSpeech.ERROR
-        }
+        engineManager.warmUpVoice(spec.id)
+        return TextToSpeech.SUCCESS
     }
 
     override fun onStop() {
@@ -154,7 +154,7 @@ class TeacompanoTtsService : TextToSpeechService() {
             return
         }
 
-        val prefs = runBlocking { prefsRepository.getSnapshot() }
+        val prefs = prefsRepository.getCachedSnapshot()
         val resolvedVoiceId = engineManager.resolveBestAvailableVoiceId(
             requestedId = request.voiceName,
             preferredDefaultId = prefs.defaultSpanishVoiceId
@@ -166,12 +166,17 @@ class TeacompanoTtsService : TextToSpeechService() {
         }
 
         var synthesisHadError = false
-        val defaultRate = engineManager.getDefaultRate(resolvedVoiceId)
+        val baseRate = if (resolvedVoiceId == prefs.defaultSpanishVoiceId) {
+            prefs.baseSpeechRate
+        } else {
+            engineManager.getDefaultRate(resolvedVoiceId)
+        }
         val started = engineManager.synthesizeStreaming(
             text = text,
             voiceId = resolvedVoiceId,
             systemSpeechRate = request.speechRate,
-            baseRate = defaultRate,
+            baseRate = baseRate,
+            isSystemService = true,
             shouldStop = { activeToken.get() != token || synthesisHadError },
             onStart = { sampleRate ->
                 val res = callback.start(sampleRate, AudioFormat.ENCODING_PCM_16BIT, 1)

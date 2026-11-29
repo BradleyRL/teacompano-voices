@@ -77,6 +77,7 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onSelectDefaultSpanishVoice = { voiceId ->
+                        engineManager.warmUpVoice(voiceId)
                         lifecycleScope.launch {
                             prefsRepository.setDefaultSpanishVoice(voiceId)
                         }
