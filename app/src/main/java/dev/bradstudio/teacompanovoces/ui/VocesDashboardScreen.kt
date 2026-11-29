@@ -511,16 +511,18 @@ private fun EngineStatusBanner(
                 ) {
                     Text(strings.openAndroidTtsSettings, fontWeight = FontWeight.Bold)
                 }
-                OutlinedButton(
-                    onClick = onOpenGuide,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = Color.White,
-                        contentColor = VocesColors.Grey900
-                    ),
-                    border = BorderStroke(1.5.dp, VocesColors.Grey300)
-                ) {
-                    Text(strings.howToActivateButton, fontWeight = FontWeight.Bold)
+                if (!isEngineActive) {
+                    OutlinedButton(
+                        onClick = onOpenGuide,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = Color.White,
+                            contentColor = VocesColors.Grey900
+                        ),
+                        border = BorderStroke(1.5.dp, VocesColors.Grey300)
+                    ) {
+                        Text(strings.howToActivateButton, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }

@@ -27,6 +27,10 @@ import java.net.URL
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipInputStream
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
 import org.json.JSONObject
 
 /**
@@ -405,10 +409,10 @@ class NeuralTtsEngineManager private constructor(context: Context) {
             } else {
                 "$preparedSentence."
             }
-            val sentenceSpeed = adjustSpeedForShortUtterance(preparedSentence, effectiveSpeed, isBoyVoice)
+            val plan = buildShortSpeechPlan(preparedSentence, effectiveSpeed, isBoyVoice)
             val audio = synchronized(generateLock) {
                 if (shouldStop()) return false
-                runCatching { engine.generate(part, 0, sentenceSpeed) }.getOrNull()
+                runCatching { engine.generate(part, 0, plan.speed) }.getOrNull()
             } ?: continue
 
             if (audio.samples.isEmpty() || shouldStop()) continue
@@ -417,14 +421,17 @@ class NeuralTtsEngineManager private constructor(context: Context) {
                 ?: audio.sampleRate.takeIf { it > 0 }
                 ?: DEFAULT_SAMPLE_RATE
 
-            val samples = audio.samples.copyOf()
+            var samples = audio.samples.copyOf()
+            if (plan.stretchFactor > 1.03f) {
+                samples = stretchSpeechNccWsola(samples, plan.stretchFactor, sampleRate)
+            }
             applyEdgeFade(samples, sampleRate)
 
             if (!started) {
                 started = true
                 onStart(sampleRate)
                 if (shouldStop()) return false
-                val leadInSec = if (sentences.size == 1 && preparedSentence.length <= 20) 0.30f else 0.20f
+                val leadInSec = if (sentences.size == 1 && preparedSentence.length <= 20) 0.25f else 0.18f
                 onPcmChunk(floatToPcm16Le(FloatArray((sampleRate * leadInSec).toInt())))
             } else {
                 onPcmChunk(floatToPcm16Le(FloatArray((sampleRate * 0.35f).toInt())))
@@ -589,37 +596,110 @@ class NeuralTtsEngineManager private constructor(context: Context) {
         return "$finalCore$endPunct"
     }
 
-    private fun adjustSpeedForShortUtterance(
+    private data class ShortSpeechPlan(
+        val speed: Float,
+        val stretchFactor: Float
+    )
+
+    private fun buildShortSpeechPlan(
         sentence: String,
         baseSpeed: Float,
         isBoyVoice: Boolean
-    ): Float {
+    ): ShortSpeechPlan {
         val words = sentence.trim().split(Regex("\\s+")).filter { it.any { c -> c.isLetter() } }
         if (words.size == 1) {
             val syllables = countSpanishSyllables(words[0])
             return when {
                 syllables <= 1 -> if (isBoyVoice) {
-                    (baseSpeed * 0.18f).coerceIn(0.16f, 0.25f)
+                    ShortSpeechPlan((baseSpeed * 0.50f).coerceIn(0.45f, 0.65f), 1.70f)
                 } else {
-                    (baseSpeed * 0.48f).coerceIn(0.32f, 0.46f)
+                    ShortSpeechPlan((baseSpeed * 0.75f).coerceIn(0.50f, 0.68f), 1.32f)
                 }
                 syllables == 2 -> if (isBoyVoice) {
-                    (baseSpeed * 0.45f).coerceIn(0.38f, 0.58f)
+                    ShortSpeechPlan((baseSpeed * 0.72f).coerceIn(0.62f, 0.85f), 1.0f)
                 } else {
-                    (baseSpeed * 0.74f).coerceIn(0.48f, 0.68f)
+                    ShortSpeechPlan((baseSpeed * 0.88f).coerceIn(0.60f, 0.82f), 1.0f)
                 }
-                else -> baseSpeed
+                else -> ShortSpeechPlan(baseSpeed, 1.0f)
             }
         }
         val totalLetters = words.sumOf { w -> w.count { it.isLetter() } }
         if (words.size == 2 && totalLetters <= 10) {
             return if (isBoyVoice) {
-                (baseSpeed * 0.68f).coerceIn(0.55f, 0.78f)
+                ShortSpeechPlan((baseSpeed * 0.82f).coerceIn(0.70f, 0.92f), 1.0f)
             } else {
-                (baseSpeed * 0.88f).coerceIn(0.58f, 0.80f)
+                ShortSpeechPlan((baseSpeed * 0.92f).coerceIn(0.64f, 0.84f), 1.0f)
             }
         }
-        return baseSpeed
+        return ShortSpeechPlan(baseSpeed, 1.0f)
+    }
+
+    /**
+     * WSOLA con correlación cruzada normalizada (NCC) y avance de fase fijo,
+     * para alargar monosílabos sin sesgo de amplitud ni timbre metálico.
+     */
+    private fun stretchSpeechNccWsola(samples: FloatArray, factor: Float, sampleRate: Int): FloatArray {
+        val win = ((sampleRate * 0.018f).toInt() and -2).coerceAtLeast(128)
+        if (factor <= 1.03f || samples.size <= win + 64) return samples
+        val half = win / 2
+        val hs = half
+        val ha = hs.toDouble() / factor
+        val search = (sampleRate * 0.008f).toInt()
+        val hann = FloatArray(win) { k ->
+            0.5f * (1f - cos(2f * PI.toFloat() * k / (win - 1)))
+        }
+        val outLen = (samples.size * factor).roundToInt() + win
+        val out = FloatArray(outLen)
+        val norm = FloatArray(outLen)
+
+        for (k in 0 until win) {
+            out[k] += samples[k] * hann[k]
+            norm[k] += hann[k]
+        }
+
+        var step = 1
+        while (true) {
+            val inPos = (step * ha).roundToInt()
+            val outPos = step * hs
+            if (inPos + win >= samples.size || outPos + win >= outLen) break
+
+            var refE = 1e-8f
+            for (k in 0 until half) {
+                val v = out[outPos + k]
+                refE += v * v
+            }
+            val lo = (inPos - search).coerceAtLeast(0)
+            val hi = (inPos + search).coerceAtMost(samples.size - win)
+            var bestC = inPos
+            var bestNcc = Float.NEGATIVE_INFINITY
+            for (c in lo..hi) {
+                var dot = 0f
+                var candE = 1e-8f
+                for (k in 0 until half) {
+                    val rv = out[outPos + k]
+                    val cv = samples[c + k]
+                    dot += rv * cv
+                    candE += cv * cv
+                }
+                val ncc = dot / sqrt(refE * candE)
+                if (ncc > bestNcc) {
+                    bestNcc = ncc
+                    bestC = c
+                }
+            }
+            for (k in 0 until win) {
+                out[outPos + k] += samples[bestC + k] * hann[k]
+                norm[outPos + k] += hann[k]
+            }
+            step++
+        }
+
+        val finalLen = (step * hs + half).coerceAtMost(outLen)
+        val result = FloatArray(finalLen)
+        for (i in 0 until finalLen) {
+            result[i] = if (norm[i] > 1e-4f) (out[i] / norm[i]).coerceIn(-1f, 1f) else 0f
+        }
+        return result
     }
 
     private fun countSpanishSyllables(word: String): Int {
