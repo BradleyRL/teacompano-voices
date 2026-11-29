@@ -6,6 +6,7 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.media.PlaybackParams
 import android.util.Log
+import android.util.LruCache
 import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
@@ -15,7 +16,9 @@ import dev.bradstudio.teacompanovoces.model.NeuralVoiceSpec
 import dev.bradstudio.teacompanovoces.model.VoiceCatalog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,9 +29,13 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipInputStream
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
@@ -46,11 +53,20 @@ class NeuralTtsEngineManager private constructor(context: Context) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    // Único lock global nativo: espeak-ng usa estado C estático global, por lo que
-    // creación, liberación y generate() NUNCA deben ejecutarse en paralelo.
+    // Único lock nativo: espeak-ng usa estado C estático global.
     private val nativeTtsLock = Any()
     private val engines = mutableMapOf<String, OfflineTts>()
     private val warmedUpVoices = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private val liveSynthesisCount = AtomicInteger(0)
+    private var prewarmJob: Job? = null
+
+    // Caché ultrarrápida en RAM (6 MB) + disco persistente para pictogramas y frases cortas CAA (<3 ms de respuesta).
+    private val ramPcmCache = object : LruCache<String, ByteArray>(6 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: ByteArray): Int = value.size.coerceAtLeast(1)
+    }
+    private val diskCacheDir: File by lazy {
+        File(appContext.filesDir, PCM_CACHE_DIR).apply { mkdirs() }
+    }
 
     @Volatile
     private var cachedManifestJson: JSONObject? = null
@@ -75,27 +91,22 @@ class NeuralTtsEngineManager private constructor(context: Context) {
 
     init {
         refreshDownloadedVoices()
+        val fastPrefs = VoicePreferencesRepository.getInstance(appContext).getCachedSnapshot()
+        val primaryId = resolveBestAvailableVoiceId(null, fastPrefs.defaultSpanishVoiceId)
+        if (primaryId != null) {
+            warmUpVoice(primaryId)
+        }
         scope.launch {
             ensureManifestLoaded()
-            val defaultId = runCatching {
-                VoicePreferencesRepository.getInstance(appContext).getSnapshot().defaultSpanishVoiceId
-            }.getOrNull() ?: VoiceCatalog.DEFAULT_SPANISH_VOICE_ID
-
-            val primaryId = resolveBestAvailableVoiceId(null, defaultId)
-            if (primaryId != null) {
-                warmUpVoiceInternal(primaryId)
-            }
-            VoiceCatalog.availableSpanishVoices()
-                .map { it.id }
-                .filter { it != primaryId && isVoiceDownloaded(it) }
-                .forEach { warmUpVoiceInternal(it) }
+            delay(10_000L)
+            checkForVoiceUpdates()
         }
-        checkForVoiceUpdates()
     }
 
     fun warmUpVoice(voiceId: String) {
         scope.launch {
             warmUpVoiceInternal(voiceId)
+            scheduleCoreAacPrewarm(voiceId)
         }
     }
 
@@ -103,9 +114,107 @@ class NeuralTtsEngineManager private constructor(context: Context) {
         if (!isVoiceDownloaded(voiceId)) return
         synchronized(nativeTtsLock) {
             val engine = getOrCreateEngineLocked(voiceId) ?: return
-            if (warmedUpVoices.add(voiceId)) {
+            if (warmedUpVoices.add(voiceId) && liveSynthesisCount.get() == 0) {
                 runCatching { engine.generate("Hola.", 0, 1.0f) }
             }
+        }
+    }
+
+    private fun scheduleCoreAacPrewarm(voiceId: String) {
+        if (!isVoiceDownloaded(voiceId)) return
+        prewarmJob?.cancel()
+        prewarmJob = scope.launch {
+            val prefs = VoicePreferencesRepository.getInstance(appContext).getCachedSnapshot()
+            val baseRate = if (voiceId == prefs.defaultSpanishVoiceId) {
+                prefs.baseSpeechRate
+            } else {
+                getDefaultRate(voiceId)
+            }
+            val effectiveSpeed = baseRate.coerceIn(0.55f, 1.35f)
+            val isBoyVoice = voiceId == "es-es-sebas"
+
+            for (word in CORE_AAC_PREWARM_WORDS) {
+                while (liveSynthesisCount.get() > 0) {
+                    delay(40L)
+                }
+                if (!isVoiceDownloaded(voiceId)) break
+                val normalized = normalizeAacShortSentence(word)
+                val key = buildPcmCacheKey(voiceId, effectiveSpeed, normalized)
+                if (ramPcmCache.get(key) != null || diskCacheFileFor(key).exists()) {
+                    continue
+                }
+                val synth = synthesizeNaturalSentenceAudio(
+                    voiceId = voiceId,
+                    preparedSentence = normalized,
+                    effectiveSpeed = effectiveSpeed,
+                    isBoyVoice = isBoyVoice,
+                    shouldStop = { liveSynthesisCount.get() > 0 }
+                ) ?: continue
+
+                val trimmed = trimLeadingSilence(synth.samples, synth.sampleRate)
+                applyEdgeFade(trimmed, synth.sampleRate)
+                val pcmBytes = floatToPcm16Le(trimmed)
+                saveToPcmCache(key, pcmBytes)
+                delay(15L)
+            }
+        }
+    }
+
+    private fun buildPcmCacheKey(voiceId: String, effectiveSpeed: Float, sentence: String): String {
+        val ver = getLocalVersion(voiceId)
+        val speedBucket = (effectiveSpeed * 20f).roundToInt()
+        return "$CACHE_SCHEMA|$voiceId|v$ver|s$speedBucket|$sentence"
+    }
+
+    private fun diskCacheFileFor(cacheKey: String): File {
+        val digest = MessageDigest.getInstance("SHA-256").digest(cacheKey.toByteArray(Charsets.UTF_8))
+        val hex = buildString(32) {
+            for (i in 0 until 16) {
+                append(String.format(Locale.US, "%02x", digest[i].toInt() and 0xFF))
+            }
+        }
+        return File(diskCacheDir, "$hex.pcm")
+    }
+
+    private fun getFromPcmCache(cacheKey: String): ByteArray? {
+        ramPcmCache.get(cacheKey)?.let { return it }
+        val file = diskCacheFileFor(cacheKey)
+        if (!file.exists()) return null
+        val len = file.length()
+        if (len < 256L || len > 320_000L) return null
+        return runCatching {
+            file.readBytes().also { bytes ->
+                ramPcmCache.put(cacheKey, bytes)
+            }
+        }.getOrNull()
+    }
+
+    private fun saveToPcmCache(cacheKey: String, pcmBytes: ByteArray) {
+        if (pcmBytes.isEmpty() || pcmBytes.size > 320_000) return
+        ramPcmCache.put(cacheKey, pcmBytes)
+        runCatching {
+            val target = diskCacheFileFor(cacheKey)
+            if (!target.exists()) {
+                val tmp = File(diskCacheDir, "${target.name}.tmp")
+                tmp.writeBytes(pcmBytes)
+                tmp.renameTo(target)
+                pruneDiskCacheIfNeeded()
+            }
+        }
+    }
+
+    private fun pruneDiskCacheIfNeeded() {
+        val files = diskCacheDir.listFiles() ?: return
+        if (files.size <= 450) return
+        files.sortedBy { it.lastModified() }
+            .take(files.size - 380)
+            .forEach { runCatching { it.delete() } }
+    }
+
+    private fun clearAllPcmCache() {
+        ramPcmCache.evictAll()
+        runCatching {
+            diskCacheDir.listFiles()?.forEach { it.delete() }
         }
     }
 
@@ -334,6 +443,7 @@ class NeuralTtsEngineManager private constructor(context: Context) {
                 }
                 if (forceUpdate) {
                     stopPreview()
+                    clearAllPcmCache()
                     synchronized(nativeTtsLock) {
                         engines.remove(voiceId)?.let { runCatching { it.release() } }
                         warmedUpVoices.remove(voiceId)
@@ -348,6 +458,7 @@ class NeuralTtsEngineManager private constructor(context: Context) {
                 _availableUpdates.value = _availableUpdates.value - voiceId
                 refreshDownloadedVoices()
                 warmUpVoiceInternal(voiceId)
+                scheduleCoreAacPrewarm(voiceId)
                 success = true
             } catch (t: Throwable) {
                 Log.e(TAG, "Error descargando voz $voiceId", t)
@@ -368,6 +479,7 @@ class NeuralTtsEngineManager private constructor(context: Context) {
     fun deleteVoice(voiceId: String) {
         val spec = VoiceCatalog.findById(voiceId) ?: return
         stopPreview()
+        clearAllPcmCache()
         synchronized(nativeTtsLock) {
             engines.remove(voiceId)?.let { runCatching { it.release() } }
             warmedUpVoices.remove(voiceId)
@@ -391,6 +503,15 @@ class NeuralTtsEngineManager private constructor(context: Context) {
         val spec = VoiceCatalog.findById(voiceId) ?: return null
         if (!isVoiceDownloaded(voiceId)) return null
         engines[voiceId]?.let { return it }
+
+        // Mantener solo 1 modelo ONNX (~75 MB) activo en memoria nativa evita que Android
+        // mate el servicio TTS en segundo plano por consumo excesivo de RAM.
+        val otherKeys = engines.keys.filter { it != voiceId }
+        for (other in otherKeys) {
+            engines.remove(other)?.let { runCatching { it.release() } }
+            warmedUpVoices.remove(other)
+        }
+
         return buildOfflineTts(spec)?.also { created ->
             engines[voiceId] = created
         }
@@ -419,9 +540,10 @@ class NeuralTtsEngineManager private constructor(context: Context) {
             noiseScaleW = effNoiseScaleW,
             lengthScale = effLengthScale
         )
+        val optimalThreads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
         val modelConfig = OfflineTtsModelConfig(
             vits = vitsConfig,
-            numThreads = 2,
+            numThreads = optimalThreads,
             debug = false,
             provider = "cpu"
         )
@@ -446,6 +568,7 @@ class NeuralTtsEngineManager private constructor(context: Context) {
         synchronized(nativeTtsLock) {
             if (shouldStop()) return null
             val engine = getOrCreateEngineLocked(voiceId) ?: return null
+            warmedUpVoices.add(voiceId)
             val audio = runCatching { engine.generate(text, 0, speed) }.getOrNull() ?: return null
             if (audio.samples.isEmpty()) return null
             val sr = engine.sampleRate().takeIf { it > 0 }
@@ -456,8 +579,8 @@ class NeuralTtsEngineManager private constructor(context: Context) {
     }
 
     /**
-     * Sintetiza texto frase por frase entregando PCM 16-bit Little Endian en streaming
-     * para minimizar la latencia de arranque en comunicadores CAA y lectores del sistema.
+     * Sintetiza texto cláusula por cláusula con caché instantánea RAM+disco (<3 ms) para
+     * pictogramas y palabras frecuentes de comunicadores CAA como AsTeRICS Grid.
      */
     fun synthesizeStreaming(
         text: String,
@@ -469,70 +592,93 @@ class NeuralTtsEngineManager private constructor(context: Context) {
         onStart: (sampleRate: Int) -> Unit,
         onPcmChunk: (ByteArray) -> Unit
     ): Boolean {
-        val sentences = splitIntoSentences(text)
-        if (sentences.isEmpty()) return false
+        val clauses = splitIntoStreamingClauses(text)
+        if (clauses.isEmpty()) return false
         if (!isVoiceDownloaded(voiceId)) return false
 
         val systemMultiplier = (systemSpeechRate.coerceIn(25, 300) / 100f)
         val effectiveSpeed = (baseRate * systemMultiplier).coerceIn(0.55f, 1.35f)
         val isBoyVoice = voiceId == "es-es-sebas"
 
-        var started = false
-        var sampleRate = DEFAULT_SAMPLE_RATE
-
-        // En el servicio TTS del sistema, despertamos el canal de audio de inmediato
-        // mientras ONNX genera la primera frase, eliminando silencios largos al pulsar un pictograma.
-        if (isSystemService) {
-            started = true
-            onStart(DEFAULT_SAMPLE_RATE)
-            if (shouldStop()) return false
-            onPcmChunk(floatToPcm16Le(FloatArray((DEFAULT_SAMPLE_RATE * 0.035f).toInt())))
-        }
-
-        var emittedAnySpeech = false
-        for (idx in sentences.indices) {
-            if (shouldStop()) return false
-            val preparedSentence = normalizeAacShortSentence(sentences[idx])
-            val synth = synthesizeNaturalSentenceAudio(
-                voiceId = voiceId,
-                preparedSentence = preparedSentence,
-                effectiveSpeed = effectiveSpeed,
-                isBoyVoice = isBoyVoice,
-                shouldStop = shouldStop
-            ) ?: continue
-
-            if (synth.samples.isEmpty() || shouldStop()) continue
-            sampleRate = synth.sampleRate
-            applyEdgeFade(synth.samples, sampleRate)
-
-            if (!started) {
-                started = true
-                onStart(sampleRate)
-                if (shouldStop()) return false
-                onPcmChunk(floatToPcm16Le(FloatArray((sampleRate * 0.12f).toInt())))
-            } else if (emittedAnySpeech) {
-                onPcmChunk(floatToPcm16Le(FloatArray((sampleRate * 0.22f).toInt())))
+        // Ruta ultrarrápida sin bloqueo nativo si el pictograma/frase corta ya está en caché RAM o disco.
+        if (clauses.size == 1) {
+            val normalizedSingle = normalizeAacShortSentence(clauses[0])
+            if (normalizedSingle.length <= MAX_CACHED_CHARS) {
+                val cacheKey = buildPcmCacheKey(voiceId, effectiveSpeed, normalizedSingle)
+                val cachedPcm = getFromPcmCache(cacheKey)
+                if (cachedPcm != null) {
+                    if (shouldStop()) return false
+                    onStart(DEFAULT_SAMPLE_RATE)
+                    if (shouldStop()) return false
+                    if (!isSystemService) {
+                        onPcmChunk(floatToPcm16Le(FloatArray((DEFAULT_SAMPLE_RATE * 0.08f).toInt())))
+                    }
+                    onPcmChunk(cachedPcm)
+                    val tailSec = if (isSystemService) 0.03f else 0.18f
+                    onPcmChunk(floatToPcm16Le(FloatArray((DEFAULT_SAMPLE_RATE * tailSec).toInt())))
+                    return true
+                }
             }
-            if (shouldStop()) return false
-            onPcmChunk(floatToPcm16Le(synth.samples))
-            emittedAnySpeech = true
         }
 
-        if (!emittedAnySpeech || shouldStop()) return started && isSystemService
-        val tailSec = if (isSystemService) 0.10f else 0.25f
-        onPcmChunk(floatToPcm16Le(FloatArray((sampleRate * tailSec).toInt())))
+        liveSynthesisCount.incrementAndGet()
+        try {
+            var started = false
+            var sampleRate = DEFAULT_SAMPLE_RATE
 
-        return true
+            for (idx in clauses.indices) {
+                if (shouldStop()) return false
+                val preparedClause = normalizeAacShortSentence(clauses[idx])
+                val canCache = preparedClause.length <= MAX_CACHED_CHARS
+                val cacheKey = if (canCache) buildPcmCacheKey(voiceId, effectiveSpeed, preparedClause) else null
+                var pcmChunk = if (cacheKey != null) getFromPcmCache(cacheKey) else null
+
+                if (pcmChunk == null) {
+                    val synth = synthesizeNaturalSentenceAudio(
+                        voiceId = voiceId,
+                        preparedSentence = preparedClause,
+                        effectiveSpeed = effectiveSpeed,
+                        isBoyVoice = isBoyVoice,
+                        shouldStop = shouldStop
+                    ) ?: continue
+
+                    if (synth.samples.isEmpty() || shouldStop()) continue
+                    sampleRate = synth.sampleRate
+                    val trimmed = trimLeadingSilence(synth.samples, sampleRate)
+                    applyEdgeFade(trimmed, sampleRate)
+                    pcmChunk = floatToPcm16Le(trimmed)
+                    if (cacheKey != null) {
+                        val toStore = pcmChunk
+                        scope.launch { saveToPcmCache(cacheKey, toStore) }
+                    }
+                }
+
+                if (shouldStop()) return false
+                if (!started) {
+                    started = true
+                    onStart(sampleRate)
+                    if (shouldStop()) return false
+                    if (!isSystemService) {
+                        onPcmChunk(floatToPcm16Le(FloatArray((sampleRate * 0.08f).toInt())))
+                    }
+                } else {
+                    val prevEnd = clauses[idx - 1].lastOrNull()
+                    val pauseSec = if (prevEnd != null && prevEnd in charArrayOf(',', ';', ':')) 0.12f else 0.20f
+                    onPcmChunk(floatToPcm16Le(FloatArray((sampleRate * pauseSec).toInt())))
+                }
+                if (shouldStop()) return false
+                onPcmChunk(pcmChunk)
+            }
+
+            if (!started || shouldStop()) return false
+            val tailSec = if (isSystemService) 0.03f else 0.18f
+            onPcmChunk(floatToPcm16Le(FloatArray((sampleRate * tailSec).toInt())))
+            return true
+        } finally {
+            liveSynthesisCount.decrementAndGet()
+        }
     }
 
-    /**
-     * Síntesis prosódica natural sin WSOLA:
-     * En palabras sueltas (monosílabos/bisílabos/trisílabos típicos de CAA como AsTeRICS Grid),
-     * VITS entrenado en oraciones colapsa la energía si recibe 1 sola palabra aislada.
-     * La colocamos dentro de una cláusula prosódica con portadora final muda-oclusiva ("; pa.")
-     * y prefijo vocálico ("Eh; ") para consonantes obstruyentes iniciales, recortando en el
-     * valle de silencio exacto antes de "pa." con timbre 100% natural y cero artefactos metálicos.
-     */
     private fun synthesizeNaturalSentenceAudio(
         voiceId: String,
         preparedSentence: String,
@@ -548,16 +694,16 @@ class NeuralTtsEngineManager private constructor(context: Context) {
             val coreWord = words[0].trimEnd('.', '!', '?', ',', ';', ':')
             val syllables = countSpanishSyllables(coreWord)
             val speed = when {
-                syllables <= 1 -> (effectiveSpeed * (if (isBoyVoice) 0.76f else 0.95f)).coerceIn(0.68f, 0.82f)
+                syllables <= 1 -> (effectiveSpeed * (if (isBoyVoice) 0.68f else 0.94f)).coerceIn(0.64f, 0.78f)
                 syllables == 2 -> (effectiveSpeed * (if (isBoyVoice) 0.85f else 0.98f)).coerceIn(0.70f, 0.90f)
                 else -> effectiveSpeed
             }
             if (syllables <= 3) {
                 val firstLetter = coreWord.firstOrNull { it.isLetter() }
-                if (syllables <= 2 && firstLetter != null && firstLetter !in SONORANT_OR_VOWEL_START) {
-                    val rawEh = generateRaw(voiceId, "Eh; $coreWord; pa.", speed, shouldStop)
+                if (isBoyVoice && syllables <= 2 && firstLetter != null && firstLetter in BOY_EH_PREFIX_CONSONANTS) {
+                    val rawEh = generateRaw(voiceId, "Eh: $coreWord; pa.", speed, shouldStop)
                     if (rawEh != null) {
-                        val cut = extractBoundedEhPa(rawEh.samples, rawEh.sampleRate)
+                        val cut = extractFullTailSandwich(rawEh.samples, rawEh.sampleRate)
                         if (cut != null) {
                             return RawSynthesisResult(cut, rawEh.sampleRate)
                         }
@@ -565,7 +711,7 @@ class NeuralTtsEngineManager private constructor(context: Context) {
                 }
                 val rawPa = generateRaw(voiceId, "$coreWord; pa.", speed, shouldStop)
                 if (rawPa != null) {
-                    val cut = extractSuffixPaKeepOnset(rawPa.samples, rawPa.sampleRate)
+                    val cut = extractFullTailSuffix(rawPa.samples, rawPa.sampleRate)
                     if (cut != null) {
                         return RawSynthesisResult(cut, rawPa.sampleRate)
                     }
@@ -580,7 +726,7 @@ class NeuralTtsEngineManager private constructor(context: Context) {
             val speed = (effectiveSpeed * (if (isBoyVoice) 0.88f else 0.98f)).coerceIn(0.72f, 0.94f)
             val rawPa = generateRaw(voiceId, "$corePhrase; pa.", speed, shouldStop)
             if (rawPa != null) {
-                val cut = extractSuffixPaKeepOnset(rawPa.samples, rawPa.sampleRate)
+                val cut = extractFullTailSuffix(rawPa.samples, rawPa.sampleRate)
                 if (cut != null) {
                     return RawSynthesisResult(cut, rawPa.sampleRate)
                 }
@@ -610,7 +756,11 @@ class NeuralTtsEngineManager private constructor(context: Context) {
         return rms
     }
 
-    private fun extractBoundedEhPa(samples: FloatArray, sampleRate: Int): FloatArray? {
+    /**
+     * Extrae la palabra objetivo de "Eh: <palabra>; pa." preservando el 100% de la cola
+     * natural de la vocal/consonante final (corte en los 2/3 finales del silencio previo a "pa.").
+     */
+    private fun extractFullTailSandwich(samples: FloatArray, sampleRate: Int): FloatArray? {
         val hop = (sampleRate * 0.005f).toInt().coerceAtLeast(1)
         val n = samples.size / hop
         if (n < 50) return null
@@ -637,15 +787,16 @@ class NeuralTtsEngineManager private constructor(context: Context) {
         var rightCut = -1
         var silRun = 0
         val loR = firstSpeech + 18
-        for (rIdx in (lastSpeech - 6) downTo (loR + 1)) {
+        for (rIdx in (lastSpeech - 5) downTo (loR + 1)) {
             if (rms[rIdx] < valleyThr) {
                 silRun++
             } else {
                 if (silRun >= 5) {
                     val vEnd = rIdx + silRun
-                    var minIdx = rIdx + 1
-                    var minVal = rms[minIdx]
-                    for (j in (rIdx + 2)..vEnd) {
+                    val halfStart = rIdx + maxOf(1, (silRun * 2) / 3)
+                    var minIdx = halfStart
+                    var minVal = rms[halfStart]
+                    for (j in (halfStart + 1)..vEnd) {
                         if (rms[j] < minVal) {
                             minVal = rms[j]
                             minIdx = j
@@ -661,16 +812,17 @@ class NeuralTtsEngineManager private constructor(context: Context) {
 
         var leftCut = -1
         silRun = 0
-        val hiL = minOf(firstSpeech + 40, rightCut - 16)
+        val hiL = minOf(firstSpeech + 68, rightCut - 18)
         for (idx in (firstSpeech + 6) until hiL) {
             if (rms[idx] < valleyThr) {
                 silRun++
             } else {
                 if (silRun >= 5) {
                     val vStart = idx - silRun
+                    val halfEnd = vStart + maxOf(2, (silRun * 2) / 3)
                     var minIdx = vStart
                     var minVal = rms[vStart]
-                    for (j in (vStart + 1) until idx) {
+                    for (j in (vStart + 1) until halfEnd) {
                         if (rms[j] < minVal) {
                             minVal = rms[j]
                             minIdx = j
@@ -682,18 +834,18 @@ class NeuralTtsEngineManager private constructor(context: Context) {
                 silRun = 0
             }
         }
-        if (leftCut < 0 || rightCut - leftCut < 16) return null
+        if (leftCut < 0 || rightCut - leftCut < 18) return null
 
         val startSample = (leftCut * hop).coerceIn(0, samples.size)
         val endSample = (rightCut * hop).coerceIn(startSample, samples.size)
-        if (endSample - startSample < hop * 12) return null
+        if (endSample - startSample < hop * 14) return null
         return samples.copyOfRange(startSample, endSample)
     }
 
-    private fun extractSuffixPaKeepOnset(samples: FloatArray, sampleRate: Int): FloatArray? {
+    private fun extractFullTailSuffix(samples: FloatArray, sampleRate: Int): FloatArray? {
         val hop = (sampleRate * 0.005f).toInt().coerceAtLeast(1)
         val n = samples.size / hop
-        if (n < 35) return null
+        if (n < 30) return null
         val rms = computeFrameRms(samples, hop, n)
         var peak = 0f
         for (v in rms) if (v > peak) peak = v
@@ -716,16 +868,17 @@ class NeuralTtsEngineManager private constructor(context: Context) {
 
         var rightCut = -1
         var silRun = 0
-        val loR = firstSpeech + 10
-        for (rIdx in (lastSpeech - 6) downTo (loR + 1)) {
+        val loR = firstSpeech + 8
+        for (rIdx in (lastSpeech - 5) downTo (loR + 1)) {
             if (rms[rIdx] < valleyThr) {
                 silRun++
             } else {
                 if (silRun >= 5) {
                     val vEnd = rIdx + silRun
-                    var minIdx = rIdx + 1
-                    var minVal = rms[minIdx]
-                    for (j in (rIdx + 2)..vEnd) {
+                    val halfStart = rIdx + maxOf(1, (silRun * 2) / 3)
+                    var minIdx = halfStart
+                    var minVal = rms[halfStart]
+                    for (j in (halfStart + 1)..vEnd) {
                         if (rms[j] < minVal) {
                             minVal = rms[j]
                             minIdx = j
@@ -753,6 +906,29 @@ class NeuralTtsEngineManager private constructor(context: Context) {
         val endSample = (rightCut * hop).coerceIn(startSample, samples.size)
         if (endSample - startSample < hop * 10) return null
         return samples.copyOfRange(startSample, endSample)
+    }
+
+    /**
+     * Recorta silencios digitales iniciales de VITS dejando solo ~6 ms previos al ataque
+     * para eliminar cualquier demora perceptible antes de oír la voz.
+     */
+    private fun trimLeadingSilence(samples: FloatArray, sampleRate: Int): FloatArray {
+        val hop = (sampleRate * 0.003f).toInt().coerceAtLeast(1)
+        val n = samples.size / hop
+        if (n < 6) return samples
+        for (i in 0 until n) {
+            val base = i * hop
+            var sumSq = 0f
+            for (k in 0 until hop) {
+                val v = samples[base + k]
+                sumSq += v * v
+            }
+            if (sqrt(sumSq / hop.toFloat()) > 0.0028f) {
+                val keepStart = maxOf(0, (i - 2) * hop)
+                return if (keepStart > 0) samples.copyOfRange(keepStart, samples.size) else samples
+            }
+        }
+        return samples
     }
 
     fun speakPreview(text: String, voiceId: String, baseRate: Float) {
@@ -835,7 +1011,7 @@ class NeuralTtsEngineManager private constructor(context: Context) {
                         Thread.sleep(20)
                     }
                     if (previewToken.get() == token) {
-                        Thread.sleep(150)
+                        Thread.sleep(120)
                     }
                     runCatching { finishedTrack.stop() }
                 }
@@ -869,14 +1045,50 @@ class NeuralTtsEngineManager private constructor(context: Context) {
         _isSpeakingPreview.value = false
     }
 
-    private fun splitIntoSentences(rawText: String): List<String> = rawText
-        .replace("¡", "")
-        .replace("¿", "")
-        .replace(Regex("\\s+"), " ")
-        .trim()
-        .split(Regex("(?<=[.!?])\\s+"))
-        .map { it.trim() }
-        .filter { it.isNotEmpty() }
+    /**
+     * Divide por oraciones y, si una oración larga (>= 6 palabras) contiene comas/pausas,
+     * transmite la primera cláusula de inmediato mientras el resto se sintetiza.
+     */
+    private fun splitIntoStreamingClauses(rawText: String): List<String> {
+        val sentences = rawText
+            .replace("¡", "")
+            .replace("¿", "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .split(Regex("(?<=[.!?])\\s+"))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+
+        val result = ArrayList<String>(sentences.size * 2)
+        for (s in sentences) {
+            val wordCount = s.split(' ').count { it.isNotBlank() }
+            if (wordCount >= 6 && s.any { it in charArrayOf(',', ';', ':') }) {
+                val subClauses = s.split(Regex("(?<=[,;:])\\s+"))
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                var acc = ""
+                for (sub in subClauses) {
+                    val candidate = if (acc.isEmpty()) sub else "$acc $sub"
+                    if (candidate.split(' ').count { it.isNotBlank() } >= 2) {
+                        result.add(candidate)
+                        acc = ""
+                    } else {
+                        acc = candidate
+                    }
+                }
+                if (acc.isNotEmpty()) {
+                    if (result.isNotEmpty()) {
+                        result[result.lastIndex] = "${result.last()} $acc"
+                    } else {
+                        result.add(acc)
+                    }
+                }
+            } else {
+                result.add(s)
+            }
+        }
+        return result
+    }
 
     private fun normalizeAacShortSentence(sentence: String): String {
         val cleaned = sentence.trim().trim('"', '\'', '(', ')', '[', ']', ' ')
@@ -936,16 +1148,19 @@ class NeuralTtsEngineManager private constructor(context: Context) {
 
     private fun applyEdgeFade(samples: FloatArray, sampleRate: Int) {
         val isShort = samples.size < sampleRate * 0.55f
-        val fadeInSec = if (isShort) 0.004f else 0.012f
-        val fadeOutSec = if (isShort) 0.018f else 0.040f
-        val fadeIn = minOf((sampleRate * fadeInSec).toInt(), samples.size / 10)
+        val fadeInSec = if (isShort) 0.004f else 0.010f
+        val fadeOutSec = if (isShort) 0.022f else 0.038f
+        val fadeIn = minOf((sampleRate * fadeInSec).toInt(), samples.size / 12)
         for (i in 0 until fadeIn) {
             samples[i] *= i.toFloat() / fadeIn.toFloat()
         }
-        val fadeOut = minOf((sampleRate * fadeOutSec).toInt(), samples.size / 6)
-        for (i in 0 until fadeOut) {
-            val idx = samples.size - 1 - i
-            samples[idx] *= i.toFloat() / fadeOut.toFloat()
+        val fadeOut = minOf((sampleRate * fadeOutSec).toInt(), samples.size / 5)
+        if (fadeOut > 1) {
+            val startOut = samples.size - fadeOut
+            for (i in 0 until fadeOut) {
+                val gain = 0.5f * (1f + cos(PI.toFloat() * i.toFloat() / (fadeOut - 1).toFloat()))
+                samples[startOut + i] *= gain
+            }
         }
     }
 
@@ -995,14 +1210,17 @@ class NeuralTtsEngineManager private constructor(context: Context) {
     companion object {
         private const val TAG = "NeuralTtsEngineManager"
         private const val SHARED_ESPEAK_DIR = "voz_infantil_es"
+        private const val PCM_CACHE_DIR = "aac_pcm_cache_v2"
+        private const val CACHE_SCHEMA = "v2"
+        private const val MAX_CACHED_CHARS = 36
         private const val MIN_MODEL_BYTES = 50_000_000L
         private const val DEFAULT_SAMPLE_RATE = 22050
-        private val SONORANT_OR_VOWEL_START = setOf(
-            'a', 'e', 'i', 'o', 'u', 'á', 'é', 'í', 'ó', 'ú', 'ü', 'h',
-            'm', 'n', 'ñ', 'l', 'r',
-            'A', 'E', 'I', 'O', 'U', 'Á', 'É', 'Í', 'Ó', 'Ú', 'Ü', 'H',
-            'M', 'N', 'Ñ', 'L', 'R'
+
+        private val BOY_EH_PREFIX_CONSONANTS = setOf(
+            'y', 't', 'p', 'b', 'v', 'c', 'q', 'k', 'g', 'f', 'j', 'z',
+            'Y', 'T', 'P', 'B', 'V', 'C', 'Q', 'K', 'G', 'F', 'J', 'Z'
         )
+
         private val STANDALONE_AAC_ACCENTS = mapOf(
             "si" to "sí",
             "tu" to "tú",
@@ -1015,6 +1233,17 @@ class NeuralTtsEngineManager private constructor(context: Context) {
             "mama" to "mamá",
             "papa" to "papá"
         )
+
+        private val CORE_AAC_PREWARM_WORDS = listOf(
+            "Yo", "Sí", "No", "Tú", "Él", "Ella", "Mí", "Más", "Pan", "Luz",
+            "Voy", "Ven", "Dar", "Ver", "Ir", "Bien", "Mal", "Sol",
+            "Agua", "Casa", "Mamá", "Papá", "Hola", "Adiós", "Baño", "Cama",
+            "Gato", "Perro", "Todo", "Nada", "Quiero", "Dame", "Toma", "Mira",
+            "Comer", "Beber", "Jugar", "Dormir", "Salir", "Abrir",
+            "Feliz", "Triste", "Dolor", "Ayuda", "Espera", "Gracias",
+            "Por favor", "Me gusta", "No quiero", "Quiero agua"
+        )
+
         private const val MANIFEST_URL =
             "https://raw.githubusercontent.com/BradleyRL/teacompano-voices/main/voices_manifest.json"
 

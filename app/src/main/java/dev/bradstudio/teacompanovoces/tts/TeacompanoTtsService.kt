@@ -209,6 +209,13 @@ class TeacompanoTtsService : TextToSpeechService() {
 
     companion object {
         private const val DEFAULT_SAMPLE_RATE = 22050
-        private val SUPPORTED_SPANISH_COUNTRIES = setOf("ES", "ESP", "MX", "MEX", "US", "USA")
+        private val SUPPORTED_SPANISH_COUNTRIES = setOf(
+            "ES", "ESP", "MX", "MEX", "US", "USA", "419",
+            "AR", "ARG", "CO", "COL", "CL", "CHL", "PE", "PER",
+            "VE", "VEN", "EC", "ECU", "CR", "CRI", "PA", "PAN",
+            "UY", "URY", "PY", "PRY", "BO", "BOL", "GT", "GTM",
+            "HN", "HND", "SV", "SLV", "NI", "NIC", "DO", "DOM",
+            "PR", "PRI", "CU", "CUB"
+        )
     }
 }
