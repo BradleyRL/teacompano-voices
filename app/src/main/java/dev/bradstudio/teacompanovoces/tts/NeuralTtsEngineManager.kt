@@ -51,6 +51,7 @@ class NeuralTtsEngineManager private constructor(context: Context) {
     private val engineLock = Any()
     private val generateLock = Any()
     private val engines = mutableMapOf<String, OfflineTts>()
+    private val warmedUpVoices = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     private val _downloadState = MutableStateFlow(VoiceDownloadState())
     val downloadState: StateFlow<VoiceDownloadState> = _downloadState.asStateFlow()
@@ -71,9 +72,30 @@ class NeuralTtsEngineManager private constructor(context: Context) {
         refreshDownloadedVoices()
         checkForVoiceUpdates()
         scope.launch {
-            VoiceCatalog.allVoices
-                .filter { isVoiceDownloaded(it.id) }
-                .forEach { getOrCreateEngine(it.id) }
+            val defaultId = runCatching {
+                dev.bradstudio.teacompanovoces.data.VoicePreferencesRepository
+                    .getInstance(appContext)
+                    .getSnapshot()
+                    .defaultSpanishVoiceId
+            }.getOrNull() ?: VoiceCatalog.DEFAULT_SPANISH_VOICE_ID
+            val targetId = resolveBestAvailableVoiceId(null, defaultId)
+            if (targetId != null) {
+                warmUpVoiceInternal(targetId)
+            }
+        }
+    }
+
+    fun warmUpVoice(voiceId: String) {
+        scope.launch {
+            warmUpVoiceInternal(voiceId)
+        }
+    }
+
+    private fun warmUpVoiceInternal(voiceId: String) {
+        val engine = getOrCreateEngine(voiceId) ?: return
+        if (!warmedUpVoices.add(voiceId)) return
+        synchronized(generateLock) {
+            runCatching { engine.generate("a.", 0, 1.0f) }
         }
     }
 
@@ -289,6 +311,7 @@ class NeuralTtsEngineManager private constructor(context: Context) {
                     synchronized(engineLock) {
                         engines.remove(voiceId)?.let { runCatching { it.release() } }
                     }
+                    warmedUpVoices.remove(voiceId)
                 }
                 if (modelFile.exists()) modelFile.delete()
                 if (!tmpFile.renameTo(modelFile)) {
@@ -322,6 +345,7 @@ class NeuralTtsEngineManager private constructor(context: Context) {
         synchronized(engineLock) {
             engines.remove(voiceId)?.let { runCatching { it.release() } }
         }
+        warmedUpVoices.remove(voiceId)
         val baseDir = File(appContext.filesDir, spec.assetDir)
         File(baseDir, spec.modelName).delete()
         File(baseDir, "${spec.modelName}.tmp").delete()
