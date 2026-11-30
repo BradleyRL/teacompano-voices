@@ -456,6 +456,9 @@ class NeuralTtsEngineManager private constructor(context: Context) {
                 File(baseDir, spec.markerName).writeText("ok")
                 File(baseDir, "${spec.modelName}.version").writeText(remoteVersion.toString())
                 _availableUpdates.value = _availableUpdates.value - voiceId
+                if (_availableUpdates.value.isEmpty()) {
+                    dev.bradstudio.teacompanovoces.updates.VoiceUpdateNotifier.cancelNotification(appContext)
+                }
                 refreshDownloadedVoices()
                 warmUpVoiceInternal(voiceId)
                 scheduleCoreAacPrewarm(voiceId)

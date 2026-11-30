@@ -1,14 +1,20 @@
 package dev.bradstudio.teacompanovoces
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.lifecycleScope
@@ -18,6 +24,7 @@ import dev.bradstudio.teacompanovoces.model.UiLanguage
 import dev.bradstudio.teacompanovoces.model.stringsFor
 import dev.bradstudio.teacompanovoces.tts.NeuralTtsEngineManager
 import dev.bradstudio.teacompanovoces.ui.VocesDashboardScreen
+import dev.bradstudio.teacompanovoces.updates.VoiceUpdateNotifier
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -31,9 +38,24 @@ class MainActivity : ComponentActivity() {
 
         engineManager = NeuralTtsEngineManager.getInstance(applicationContext)
         prefsRepository = VoicePreferencesRepository.getInstance(applicationContext)
+        VoiceUpdateNotifier.schedulePeriodicCheck(applicationContext)
 
         setContent {
             MaterialTheme {
+                val notificationPermissionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission()
+                ) { }
+                LaunchedEffect(Unit) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        val granted = ContextCompat.checkSelfPermission(
+                            this@MainActivity,
+                            Manifest.permission.POST_NOTIFICATIONS
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (!granted) {
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    }
+                }
                 val prefs by prefsRepository.preferencesFlow.collectAsState(initial = VoicePreferences())
                 val downloadedVoiceIds by engineManager.downloadedVoiceIds.collectAsState()
                 val availableUpdates by engineManager.availableUpdates.collectAsState()

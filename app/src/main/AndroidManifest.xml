@@ -3,6 +3,8 @@
 
     <!-- Requerido para descargar bajo demanda los modelos neuronales .onnx desde GitHub -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Opcional (Android 13+): avisar cuando exista una mejora o actualización de voz -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:allowBackup="true"

@@ -8,6 +8,7 @@ import android.speech.tts.TextToSpeechService
 import android.speech.tts.Voice
 import dev.bradstudio.teacompanovoces.data.VoicePreferencesRepository
 import dev.bradstudio.teacompanovoces.model.VoiceCatalog
+import dev.bradstudio.teacompanovoces.updates.VoiceUpdateNotifier
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -40,6 +41,7 @@ class TeacompanoTtsService : TextToSpeechService() {
         // TextToSpeechService.onCreate() llama a onLoadLanguage()/onIsLanguageAvailable() antes de retornar.
         prefsRepository
         engineManager
+        VoiceUpdateNotifier.schedulePeriodicCheck(applicationContext)
         super.onCreate()
     }
 
