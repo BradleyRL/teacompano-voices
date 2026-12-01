@@ -60,6 +60,7 @@ class NeuralTtsEngineManager private constructor(context: Context) {
     // Único lock nativo: espeak-ng usa estado C estático global.
     private val nativeTtsLock = Any()
     private val engines = mutableMapOf<String, OfflineTts>()
+    private val loadedEngineSignatures = mutableMapOf<String, String>()
     private val warmedUpVoices = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private val liveSynthesisCount = AtomicInteger(0)
 
@@ -279,10 +280,17 @@ class NeuralTtsEngineManager private constructor(context: Context) {
             if (conn.responseCode !in 200..299) return null
             val body = conn.inputStream.bufferedReader().use { it.readText() }
             val parsed = JSONObject(body)
+            val manifestChanged = runCatching {
+                val prev = File(appContext.filesDir, "voices_manifest.json").takeIf { it.exists() }?.readText()
+                prev != body
+            }.getOrDefault(true)
             cachedManifestJson = parsed
             manifestCacheInitialized = true
-            runCatching {
-                File(appContext.filesDir, "voices_manifest.json").writeText(body)
+            if (manifestChanged) {
+                runCatching {
+                    File(appContext.filesDir, "voices_manifest.json").writeText(body)
+                }
+                reloadEnginesIfManifestParamsChanged()
             }
             parsed
         } finally {
@@ -498,6 +506,35 @@ class NeuralTtsEngineManager private constructor(context: Context) {
 
         return buildOfflineTts(spec)?.also { created ->
             engines[voiceId] = created
+            loadedEngineSignatures[voiceId] = vitsSignatureFor(spec)
+        }
+    }
+
+    private fun vitsSignatureFor(spec: NeuralVoiceSpec): String {
+        val manifestEntry = cachedManifestEntry(spec.id)
+        val ns = manifestEntry?.optDouble("noise_scale", spec.noiseScale.toDouble())?.toFloat() ?: spec.noiseScale
+        val nsw = manifestEntry?.optDouble("noise_scale_w", spec.noiseScaleW.toDouble())?.toFloat() ?: spec.noiseScaleW
+        val ls = manifestEntry?.optDouble("length_scale", spec.lengthScale.toDouble())?.toFloat() ?: spec.lengthScale
+        return "$ns|$nsw|$ls"
+    }
+
+    private fun reloadEnginesIfManifestParamsChanged() {
+        var anyInvalidated = false
+        synchronized(nativeTtsLock) {
+            val keys = engines.keys.toList()
+            for (voiceId in keys) {
+                val spec = VoiceCatalog.findById(voiceId) ?: continue
+                val newSig = vitsSignatureFor(spec)
+                if (loadedEngineSignatures[voiceId] != newSig) {
+                    engines.remove(voiceId)?.let { runCatching { it.release() } }
+                    loadedEngineSignatures.remove(voiceId)
+                    warmedUpVoices.remove(voiceId)
+                    anyInvalidated = true
+                }
+            }
+        }
+        if (anyInvalidated) {
+            clearAllPcmCache()
         }
     }
 

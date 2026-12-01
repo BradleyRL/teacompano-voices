@@ -127,7 +127,7 @@ class MainActivity : ComponentActivity() {
                         engineManager.speakPreview(
                             text = sampleText,
                             voiceId = spec.id,
-                            baseRate = spec.defaultPreviewRate
+                            baseRate = engineManager.getDefaultRate(spec.id)
                         )
                     },
                     onSpeakLabText = { text, voiceId, rate ->

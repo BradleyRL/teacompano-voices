@@ -70,10 +70,10 @@ object VoiceCatalog {
             markerName = ".ready_v3",
             downloadUrl = "https://raw.githubusercontent.com/BradleyRL/teacompano-voices/main/voz_infantil_es.onnx",
             expectedSizeBytes = 63_531_540L,
-            noiseScale = 0.38f,
-            noiseScaleW = 0.25f,
-            lengthScale = 1.00f,
-            defaultPreviewRate = 0.78f,
+            noiseScale = 0.35f,
+            noiseScaleW = 0.22f,
+            lengthScale = 1.08f,
+            defaultPreviewRate = 0.75f,
             isComingSoon = false
         ),
         NeuralVoiceSpec(
@@ -96,9 +96,9 @@ object VoiceCatalog {
             markerName = ".ready_v1",
             downloadUrl = "https://raw.githubusercontent.com/BradleyRL/teacompano-voices/main/voz_infantil_es_nino.onnx",
             expectedSizeBytes = 63_531_540L,
-            noiseScale = 0.30f,
-            noiseScaleW = 0.20f,
-            lengthScale = 1.00f,
+            noiseScale = 0.20f,
+            noiseScaleW = 0.12f,
+            lengthScale = 0.90f,
             defaultPreviewRate = 1.00f,
             isComingSoon = false
         ),
