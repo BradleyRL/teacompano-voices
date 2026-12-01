@@ -20,7 +20,15 @@ class CheckVoiceDataActivity : Activity() {
         val hasSpanishInstalled = VoiceCatalog.availableSpanishVoices()
             .any { engineManager.isVoiceDownloaded(it.id) }
 
-        val spanishLocales = arrayListOf("es-ES", "es-MX", "es-US", "spa-ESP", "spa-MEX", "spa-USA", "spa")
+        val spanishLocales = arrayListOf(
+            "es-ES", "es-MX", "es-US", "es-419",
+            "spa-ESP", "spa-MEX", "spa-USA", "spa-419",
+            "spa-ARG", "spa-COL", "spa-CHL", "spa-PER",
+            "spa-VEN", "spa-ECU", "spa-CRI", "spa-PAN",
+            "spa-URY", "spa-PRY", "spa-BOL", "spa-GTM",
+            "spa-HND", "spa-SLV", "spa-NIC", "spa-DOM",
+            "spa-PRI", "spa-CUB", "spa"
+        )
         val available = ArrayList<String>()
         val unavailable = ArrayList<String>()
 
