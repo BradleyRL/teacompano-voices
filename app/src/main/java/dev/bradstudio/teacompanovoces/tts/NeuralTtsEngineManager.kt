@@ -102,6 +102,7 @@ class NeuralTtsEngineManager private constructor(context: Context) {
         }
         scope.launch {
             // Limpiar directorios de caché antiguos si existieran
+            runCatching { File(appContext.filesDir, "aac_pcm_cache_v3").deleteRecursively() }
             runCatching { File(appContext.filesDir, "aac_pcm_cache_v2").deleteRecursively() }
             runCatching { File(appContext.filesDir, "aac_pcm_cache").deleteRecursively() }
             ensureManifestLoaded()
@@ -725,6 +726,9 @@ class NeuralTtsEngineManager private constructor(context: Context) {
             val coreWord = rawWord.trimEnd('.', '!', '?', ',', ';', ':')
             if (coreWord.isEmpty()) return null
             val lowerCore = coreWord.lowercase(Locale.ROOT)
+            if (lowerCore.length == 1 && lowerCore[0].isLetter()) {
+                return synthesizeSingleSpanishLetter(voiceId, lowerCore[0], effectiveSpeed, isBoyVoice, shouldStop)
+            }
             val terminal = rawWord.lastOrNull()?.takeIf { it in charArrayOf('!', '?') }
                 ?: if (!isBoyVoice && (lowerCore == "más" || lowerCore == "papá")) '!' else '.'
             val syllables = countSpanishSyllables(coreWord)
@@ -743,6 +747,90 @@ class NeuralTtsEngineManager private constructor(context: Context) {
             "$preparedSentence."
         }
         return generateRaw(voiceId, part, effectiveSpeed, shouldStop)
+    }
+
+    /**
+     * Deletreo fonético exacto del abecedario español:
+     * - 'y' -> "Ye." (evita que espeak-ng la lea como la conjunción "i").
+     * - 'r' -> "Erre." (nombre oficial RAE en lugar de "ere").
+     * - 'l' en Sebas -> "Él e." (reesilabificación alveolar limpia "ele" sin palatalizar a "elle").
+     * - 'e' y letras con ataque 'E-' en Isabella -> elimina el micro-transitorio oclusivo inicial (~48 ms)
+     *   del borde BOS ^_ˈe para que suene "e" pura en lugar de "pee".
+     */
+    private fun synthesizeSingleSpanishLetter(
+        voiceId: String,
+        letterLower: Char,
+        effectiveSpeed: Float,
+        isBoyVoice: Boolean,
+        shouldStop: () -> Boolean
+    ): RawSynthesisResult? {
+        val spokenForm = when (letterLower) {
+            'a' -> if (isBoyVoice) "A!" else "A."
+            'b' -> "Be."
+            'c' -> "Ce."
+            'd' -> "De."
+            'e' -> if (isBoyVoice) "E." else "Ee!"
+            'f' -> "Efe."
+            'g' -> "Ge."
+            'h' -> "Hache."
+            'i' -> "I."
+            'j' -> "Jota."
+            'k' -> "Ka."
+            'l' -> if (isBoyVoice) "Él e." else "Ele."
+            'm' -> "Eme."
+            'n' -> "Ene."
+            'ñ' -> "Eñe."
+            'o' -> "O."
+            'p' -> "Pe."
+            'q' -> "Cu."
+            'r' -> "Erre."
+            's' -> "Ese."
+            't' -> "Te."
+            'u' -> "U."
+            'v' -> "Uve."
+            'w' -> "Uve doble."
+            'x' -> "Equis."
+            'y' -> "Ye."
+            'z' -> "Zeta."
+            else -> "$letterLower."
+        }
+        val speed = (effectiveSpeed * (if (isBoyVoice) 0.93f else 0.95f)).coerceIn(0.62f, 1.20f)
+        val raw = generateRaw(voiceId, spokenForm, speed, shouldStop) ?: return null
+        if (isBoyVoice || letterLower !in ISABELLA_E_INITIAL_LETTERS) {
+            return raw
+        }
+
+        val sr = raw.sampleRate
+        val hop = (sr * 0.003f).toInt().coerceAtLeast(1)
+        var onsetIdx = 0
+        var i = 0
+        while (i + hop <= raw.samples.size) {
+            var sumSq = 0f
+            for (k in 0 until hop) {
+                val v = raw.samples[i + k]
+                sumSq += v * v
+            }
+            if (sqrt(sumSq / hop.toFloat()) > 0.008f) {
+                onsetIdx = i
+                break
+            }
+            i += hop
+        }
+        val cutSamples = (sr * 0.048f).toInt()
+        val start = onsetIdx + cutSamples
+        if (raw.samples.size - start < (sr * 0.12f).toInt()) {
+            return raw
+        }
+        val leadZeros = (sr * 0.015f).toInt()
+        val bodyLen = raw.samples.size - start
+        val cleaned = FloatArray(leadZeros + bodyLen)
+        System.arraycopy(raw.samples, start, cleaned, leadZeros, bodyLen)
+        val fadeSamples = minOf((sr * 0.025f).toInt(), bodyLen / 3)
+        for (f in 0 until fadeSamples) {
+            val gain = 0.5f * (1f - cos(PI.toFloat() * f.toFloat() / fadeSamples.toFloat()))
+            cleaned[leadZeros + f] *= gain
+        }
+        return RawSynthesisResult(cleaned, sr)
     }
 
     /**
@@ -1136,11 +1224,13 @@ class NeuralTtsEngineManager private constructor(context: Context) {
     companion object {
         private const val TAG = "NeuralTtsEngineManager"
         private const val SHARED_ESPEAK_DIR = "voz_infantil_es"
-        private const val PCM_CACHE_DIR = "aac_pcm_cache_v3"
-        private const val CACHE_SCHEMA = "v3"
+        private const val PCM_CACHE_DIR = "aac_pcm_cache_v4"
+        private const val CACHE_SCHEMA = "v4"
         private const val MAX_CACHED_CHARS = 40
         private const val MIN_MODEL_BYTES = 50_000_000L
         private const val DEFAULT_SAMPLE_RATE = 22050
+
+        private val ISABELLA_E_INITIAL_LETTERS = setOf('e', 'f', 'l', 'm', 'n', 'ñ', 'r', 's', 'x')
 
         private val STANDALONE_AAC_ACCENTS = mapOf(
             "si" to "sí",
