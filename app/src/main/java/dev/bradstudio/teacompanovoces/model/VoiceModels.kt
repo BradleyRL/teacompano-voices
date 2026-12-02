@@ -96,9 +96,9 @@ object VoiceCatalog {
             markerName = ".ready_v1",
             downloadUrl = "https://raw.githubusercontent.com/BradleyRL/teacompano-voices/main/voz_infantil_es_nino.onnx",
             expectedSizeBytes = 63_531_540L,
-            noiseScale = 0.20f,
-            noiseScaleW = 0.12f,
-            lengthScale = 0.90f,
+            noiseScale = 0.25f,
+            noiseScaleW = 0.15f,
+            lengthScale = 0.98f,
             defaultPreviewRate = 1.00f,
             isComingSoon = false
         ),
