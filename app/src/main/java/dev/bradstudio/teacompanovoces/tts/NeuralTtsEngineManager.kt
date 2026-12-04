@@ -564,7 +564,7 @@ class NeuralTtsEngineManager private constructor(context: Context) {
             noiseScaleW = effNoiseScaleW,
             lengthScale = effLengthScale
         )
-        val optimalThreads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
+        val optimalThreads = detectOptimalTtsThreads()
         val modelConfig = OfflineTtsModelConfig(
             vits = vitsConfig,
             numThreads = optimalThreads,
@@ -576,6 +576,30 @@ class NeuralTtsEngineManager private constructor(context: Context) {
     }.onFailure { err ->
         Log.e(TAG, "Error inicializando OfflineTts para ${spec.id}", err)
     }.getOrNull()
+
+    private fun detectOptimalTtsThreads(): Int = runCatching {
+        val cpuRoot = File("/sys/devices/system/cpu")
+        val freqs = cpuRoot.listFiles { file ->
+            file.isDirectory && file.name.matches(Regex("cpu\\d+"))
+        }?.mapNotNull { cpuDir ->
+            File(cpuDir, "cpufreq/cpuinfo_max_freq")
+                .takeIf { it.canRead() }
+                ?.readText()
+                ?.trim()
+                ?.toLongOrNull()
+                ?.takeIf { it > 0L }
+        }.orEmpty()
+
+        if (freqs.isEmpty()) {
+            Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
+        } else {
+            val maxFreq = freqs.max()
+            val threshold = (maxFreq * 90L) / 100L
+            freqs.count { it >= threshold }.coerceIn(2, 4)
+        }
+    }.getOrElse {
+        Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
+    }
 
     private data class RawSynthesisResult(
         val samples: FloatArray,
@@ -1106,14 +1130,14 @@ class NeuralTtsEngineManager private constructor(context: Context) {
 
     private fun trySplitOpeningPhrase(clause: String): Pair<String, String>? {
         val words = clause.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-        if (words.size < 5) return null
+        if (words.size < 10) return null
 
         fun cleanWord(w: String): String =
             w.lowercase(Locale.ROOT).trim(',', ';', ':', '.', '!', '?', '"', '\'', '(', ')')
 
         var splitAfterIdx = -1
-        // 1) Buscar frontera natural antes de preposición/conjunción entre las palabras 2..4
-        val maxIdx = minOf(3, words.size - 3)
+        // 1) Buscar frontera natural antes de preposición/conjunción entre las palabras 2..5
+        val maxIdx = minOf(4, words.size - 4)
         for (i in 1..maxIdx) {
             val cur = cleanWord(words[i])
             val next = cleanWord(words[i + 1])
