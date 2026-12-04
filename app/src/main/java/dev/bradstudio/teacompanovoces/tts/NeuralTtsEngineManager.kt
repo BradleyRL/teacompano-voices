@@ -30,6 +30,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipInputStream
 import kotlin.math.PI
@@ -580,6 +582,13 @@ class NeuralTtsEngineManager private constructor(context: Context) {
         val sampleRate: Int
     )
 
+    private data class PreparedStreamingChunk(
+        val idx: Int,
+        val sampleRate: Int,
+        val pcmBytes: ByteArray?,
+        val isEnd: Boolean = false
+    )
+
     private fun generateRaw(
         voiceId: String,
         text: String,
@@ -635,10 +644,10 @@ class NeuralTtsEngineManager private constructor(context: Context) {
                     onStart(DEFAULT_SAMPLE_RATE)
                     if (shouldStop()) return false
                     if (!isSystemService) {
-                        onPcmChunk(floatToPcm16Le(FloatArray((DEFAULT_SAMPLE_RATE * 0.018f).toInt())))
+                        onPcmChunk(floatToPcm16Le(FloatArray((DEFAULT_SAMPLE_RATE * 0.008f).toInt())))
                     }
                     onPcmChunk(cachedPcm)
-                    val tailSec = if (isSystemService) 0.025f else 0.14f
+                    val tailSec = if (isSystemService) 0.020f else 0.08f
                     onPcmChunk(floatToPcm16Le(FloatArray((DEFAULT_SAMPLE_RATE * tailSec).toInt())))
                     return true
                 }
@@ -646,61 +655,88 @@ class NeuralTtsEngineManager private constructor(context: Context) {
         }
 
         liveSynthesisCount.incrementAndGet()
+        val queue = ArrayBlockingQueue<PreparedStreamingChunk>(3)
+        val producerJob = scope.launch(Dispatchers.Default) {
+            try {
+                for (idx in clauses.indices) {
+                    if (shouldStop()) break
+                    val clauseObj = clauses[idx]
+                    val preparedClause = normalizeAacShortSentence(clauseObj.text)
+                    val canCache = preparedClause.length <= MAX_CACHED_CHARS
+                    val cacheKey = if (canCache) buildPcmCacheKey(voiceId, effectiveSpeed, preparedClause) else null
+                    var pcmChunk = if (cacheKey != null) getFromPcmCache(cacheKey) else null
+                    var chunkSampleRate = DEFAULT_SAMPLE_RATE
+
+                    if (pcmChunk == null) {
+                        val synth = synthesizeNaturalSentenceAudio(
+                            voiceId = voiceId,
+                            preparedSentence = preparedClause,
+                            effectiveSpeed = effectiveSpeed,
+                            isBoyVoice = isBoyVoice,
+                            shouldStop = shouldStop
+                        ) ?: continue
+
+                        if (synth.samples.isEmpty() || shouldStop()) continue
+                        chunkSampleRate = synth.sampleRate
+                        val trimmed = trimSpeechEdges(synth.samples, chunkSampleRate)
+                        applyEdgeFade(trimmed, chunkSampleRate)
+                        pcmChunk = floatToPcm16Le(trimmed)
+                        if (cacheKey != null) {
+                            val toStore = pcmChunk
+                            scope.launch { saveToPcmCache(cacheKey, toStore) }
+                        }
+                    }
+
+                    val item = PreparedStreamingChunk(idx, chunkSampleRate, pcmChunk)
+                    while (!shouldStop()) {
+                        if (queue.offer(item, 50, TimeUnit.MILLISECONDS)) break
+                    }
+                }
+            } finally {
+                val endMarker = PreparedStreamingChunk(-1, DEFAULT_SAMPLE_RATE, null, isEnd = true)
+                while (!queue.offer(endMarker, 50, TimeUnit.MILLISECONDS) && !shouldStop()) {
+                    queue.poll()
+                }
+            }
+        }
+
         try {
             var started = false
             var sampleRate = DEFAULT_SAMPLE_RATE
+            var lastPlayedIdx = -1
 
-            for (idx in clauses.indices) {
-                if (shouldStop()) return false
-                val clauseObj = clauses[idx]
-                val preparedClause = normalizeAacShortSentence(clauseObj.text)
-                val canCache = preparedClause.length <= MAX_CACHED_CHARS
-                val cacheKey = if (canCache) buildPcmCacheKey(voiceId, effectiveSpeed, preparedClause) else null
-                var pcmChunk = if (cacheKey != null) getFromPcmCache(cacheKey) else null
-
-                if (pcmChunk == null) {
-                    val synth = synthesizeNaturalSentenceAudio(
-                        voiceId = voiceId,
-                        preparedSentence = preparedClause,
-                        effectiveSpeed = effectiveSpeed,
-                        isBoyVoice = isBoyVoice,
-                        shouldStop = shouldStop
-                    ) ?: continue
-
-                    if (synth.samples.isEmpty() || shouldStop()) continue
-                    sampleRate = synth.sampleRate
-                    val trimmed = trimSpeechEdges(synth.samples, sampleRate)
-                    applyEdgeFade(trimmed, sampleRate)
-                    pcmChunk = floatToPcm16Le(trimmed)
-                    if (cacheKey != null) {
-                        val toStore = pcmChunk
-                        scope.launch { saveToPcmCache(cacheKey, toStore) }
-                    }
-                }
+            while (!shouldStop()) {
+                val item = queue.poll(50, TimeUnit.MILLISECONDS) ?: continue
+                if (item.isEnd) break
+                val pcmChunk = item.pcmBytes ?: continue
 
                 if (shouldStop()) return false
                 if (!started) {
                     started = true
+                    sampleRate = item.sampleRate
                     onStart(sampleRate)
                     if (shouldStop()) return false
                     if (!isSystemService) {
-                        onPcmChunk(floatToPcm16Le(FloatArray((sampleRate * 0.018f).toInt())))
+                        onPcmChunk(floatToPcm16Le(FloatArray((sampleRate * 0.008f).toInt())))
                     }
-                } else {
-                    val prevPauseSec = clauses[idx - 1].pauseAfterSec
+                } else if (lastPlayedIdx >= 0) {
+                    val prevPauseSec = clauses[lastPlayedIdx].pauseAfterSec
                     if (prevPauseSec > 0.005f) {
                         onPcmChunk(floatToPcm16Le(FloatArray((sampleRate * prevPauseSec).toInt())))
                     }
                 }
                 if (shouldStop()) return false
                 onPcmChunk(pcmChunk)
+                lastPlayedIdx = item.idx
             }
 
             if (!started || shouldStop()) return false
-            val tailSec = if (isSystemService) 0.025f else 0.14f
+            val tailSec = if (isSystemService) 0.020f else 0.08f
             onPcmChunk(floatToPcm16Le(FloatArray((sampleRate * tailSec).toInt())))
             return true
         } finally {
+            producerJob.cancel()
+            queue.clear()
             liveSynthesisCount.decrementAndGet()
         }
     }
@@ -864,7 +900,7 @@ class NeuralTtsEngineManager private constructor(context: Context) {
         var firstSpeech = 0
         for (i in 0 until n) {
             if (rms[i] >= onsetThr) {
-                firstSpeech = maxOf(0, i - 5) // ~15 ms pre-ataque intacto
+                firstSpeech = maxOf(0, i - 2) // ~6 ms pre-ataque intacto
                 break
             }
         }
@@ -873,7 +909,7 @@ class NeuralTtsEngineManager private constructor(context: Context) {
         val tailThr = minOf(0.0035f, onsetThr * 0.5f)
         for (i in (n - 1) downTo firstSpeech) {
             if (rms[i] >= tailThr) {
-                lastSpeech = minOf(n, i + 22) // ~66 ms de cola natural para preservar consonantes finales suaves (/s/, /d/, /r/)
+                lastSpeech = minOf(n, i + 8) // ~24 ms de cola natural para preservar consonantes finales suaves (/s/, /d/, /r/)
                 break
             }
         }
@@ -1020,7 +1056,7 @@ class NeuralTtsEngineManager private constructor(context: Context) {
         val rawClauses = ArrayList<StreamingClause>(sentences.size * 2)
         for (s in sentences) {
             val wordCount = s.split(' ').count { it.isNotBlank() }
-            if (wordCount >= 6 && s.any { it in charArrayOf(',', ';', ':') }) {
+            if (wordCount >= 5 && s.any { it in charArrayOf(',', ';', ':') }) {
                 val subClauses = s.split(Regex("(?<=[,;:])\\s+"))
                     .map { it.trim() }
                     .filter { it.isNotEmpty() }
@@ -1029,7 +1065,7 @@ class NeuralTtsEngineManager private constructor(context: Context) {
                     val candidate = if (acc.isEmpty()) sub else "$acc $sub"
                     if (candidate.split(' ').count { it.isNotBlank() } >= 2) {
                         val endCh = candidate.lastOrNull()
-                        val pause = if (endCh != null && endCh in charArrayOf(',', ';', ':')) 0.11f else 0.19f
+                        val pause = if (endCh != null && endCh in charArrayOf(',', ';', ':')) 0.05f else 0.11f
                         rawClauses.add(StreamingClause(candidate, pause))
                         acc = ""
                     } else {
@@ -1041,14 +1077,14 @@ class NeuralTtsEngineManager private constructor(context: Context) {
                         val prev = rawClauses.removeAt(rawClauses.lastIndex)
                         val merged = "${prev.text} $acc"
                         val endCh = merged.lastOrNull()
-                        val pause = if (endCh != null && endCh in charArrayOf(',', ';', ':')) 0.11f else 0.19f
+                        val pause = if (endCh != null && endCh in charArrayOf(',', ';', ':')) 0.05f else 0.11f
                         rawClauses.add(StreamingClause(merged, pause))
                     } else {
-                        rawClauses.add(StreamingClause(acc, 0.19f))
+                        rawClauses.add(StreamingClause(acc, 0.11f))
                     }
                 }
             } else {
-                rawClauses.add(StreamingClause(s, 0.19f))
+                rawClauses.add(StreamingClause(s, 0.11f))
             }
         }
 
@@ -1058,7 +1094,7 @@ class NeuralTtsEngineManager private constructor(context: Context) {
         val splitPair = trySplitOpeningPhrase(first.text)
         if (splitPair != null) {
             val expanded = ArrayList<StreamingClause>(rawClauses.size + 1)
-            expanded.add(StreamingClause(splitPair.first, 0.025f))
+            expanded.add(StreamingClause(splitPair.first, 0.01f))
             expanded.add(StreamingClause(splitPair.second, first.pauseAfterSec))
             for (i in 1 until rawClauses.size) {
                 expanded.add(rawClauses[i])
@@ -1070,14 +1106,14 @@ class NeuralTtsEngineManager private constructor(context: Context) {
 
     private fun trySplitOpeningPhrase(clause: String): Pair<String, String>? {
         val words = clause.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-        if (words.size < 7) return null
+        if (words.size < 5) return null
 
         fun cleanWord(w: String): String =
             w.lowercase(Locale.ROOT).trim(',', ';', ':', '.', '!', '?', '"', '\'', '(', ')')
 
         var splitAfterIdx = -1
-        // 1) Buscar frontera natural antes de preposición/conjunción entre las palabras 2..5
-        val maxIdx = minOf(4, words.size - 4)
+        // 1) Buscar frontera natural antes de preposición/conjunción entre las palabras 2..4
+        val maxIdx = minOf(3, words.size - 3)
         for (i in 1..maxIdx) {
             val cur = cleanWord(words[i])
             val next = cleanWord(words[i + 1])
@@ -1086,9 +1122,9 @@ class NeuralTtsEngineManager private constructor(context: Context) {
                 break
             }
         }
-        // 2) Si no hay nexo explícito, cortar tras 3-4 palabras en una palabra léxica plena
+        // 2) Si no hay nexo explícito, cortar tras 2-4 palabras en una palabra léxica plena
         if (splitAfterIdx < 0) {
-            for (i in 2..maxIdx) {
+            for (i in 1..maxIdx) {
                 val cur = cleanWord(words[i])
                 val next = cleanWord(words[i + 1])
                 if (cur !in NON_BREAK_END_WORDS && next !in TIGHT_CONTINUATION_WORDS) {
