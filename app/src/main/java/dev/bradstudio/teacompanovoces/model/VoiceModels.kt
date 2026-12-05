@@ -70,7 +70,7 @@ object VoiceCatalog {
             markerName = ".ready_v3",
             downloadUrl = "https://github.com/BradleyRL/teacompano-voices/releases/download/voices-v6-v4/voz_infantil_es.onnx",
             expectedSizeBytes = 114_204_185L,
-            noiseScale = 0.20f,
+            noiseScale = 0.32f,
             noiseScaleW = 0.15f,
             lengthScale = 1.08f,
             defaultPreviewRate = 0.75f,

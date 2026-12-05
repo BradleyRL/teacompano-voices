@@ -730,6 +730,7 @@ class NeuralTtsEngineManager private constructor(context: Context) {
             var lastPlayedIdx = -1
             val prebufferTarget = if (!isSystemService && clauses.size >= 2) 2 else 1
             val prebuffer = ArrayList<PreparedStreamingChunk>(prebufferTarget)
+            var prebufferedSamples = 0
             var hitEnd = false
 
             while (!shouldStop() && !hitEnd) {
@@ -739,7 +740,9 @@ class NeuralTtsEngineManager private constructor(context: Context) {
                 } else if (item.pcmBytes != null) {
                     if (!started) {
                         prebuffer.add(item)
-                        if (prebuffer.size < prebufferTarget) continue
+                        prebufferedSamples += item.pcmBytes.size / 2
+                        val minPrebufferSamples = (item.sampleRate * 1.4f).toInt()
+                        if (prebuffer.size < prebufferTarget && prebufferedSamples < minPrebufferSamples) continue
                     } else {
                         if (lastPlayedIdx >= 0) {
                             val prevPauseSec = clauses[lastPlayedIdx].pauseAfterSec
