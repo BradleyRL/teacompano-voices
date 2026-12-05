@@ -3,10 +3,10 @@
     "version": 4,
     "model_url": "https://github.com/BradleyRL/teacompano-voices/releases/download/voices-v6-v4/voz_infantil_es.onnx",
     "size_bytes": 114204185,
-    "noise_scale": 0.32,
-    "noise_scale_w": 0.15,
-    "length_scale": 1.08,
-    "default_rate": 0.75
+    "noise_scale": 0.50,
+    "noise_scale_w": 0.35,
+    "length_scale": 1.02,
+    "default_rate": 0.95
   },
   "boy_neural": {
     "version": 6,
