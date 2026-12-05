@@ -728,30 +728,55 @@ class NeuralTtsEngineManager private constructor(context: Context) {
             var started = false
             var sampleRate = DEFAULT_SAMPLE_RATE
             var lastPlayedIdx = -1
+            val prebufferTarget = if (!isSystemService && clauses.size >= 2) 2 else 1
+            val prebuffer = ArrayList<PreparedStreamingChunk>(prebufferTarget)
+            var hitEnd = false
 
-            while (!shouldStop()) {
+            while (!shouldStop() && !hitEnd) {
                 val item = queue.poll(50, TimeUnit.MILLISECONDS) ?: continue
-                if (item.isEnd) break
-                val pcmChunk = item.pcmBytes ?: continue
+                if (item.isEnd) {
+                    hitEnd = true
+                } else if (item.pcmBytes != null) {
+                    if (!started) {
+                        prebuffer.add(item)
+                        if (prebuffer.size < prebufferTarget) continue
+                    } else {
+                        if (lastPlayedIdx >= 0) {
+                            val prevPauseSec = clauses[lastPlayedIdx].pauseAfterSec
+                            if (prevPauseSec > 0.005f) {
+                                onPcmChunk(floatToPcm16Le(FloatArray((sampleRate * prevPauseSec).toInt())))
+                            }
+                        }
+                        if (shouldStop()) return false
+                        onPcmChunk(item.pcmBytes)
+                        lastPlayedIdx = item.idx
+                        continue
+                    }
+                } else {
+                    continue
+                }
 
-                if (shouldStop()) return false
-                if (!started) {
+                if (!started && prebuffer.isNotEmpty()) {
                     started = true
-                    sampleRate = item.sampleRate
+                    sampleRate = prebuffer[0].sampleRate
                     onStart(sampleRate)
                     if (shouldStop()) return false
                     if (!isSystemService) {
                         onPcmChunk(floatToPcm16Le(FloatArray((sampleRate * 0.008f).toInt())))
                     }
-                } else if (lastPlayedIdx >= 0) {
-                    val prevPauseSec = clauses[lastPlayedIdx].pauseAfterSec
-                    if (prevPauseSec > 0.005f) {
-                        onPcmChunk(floatToPcm16Le(FloatArray((sampleRate * prevPauseSec).toInt())))
+                    for (bufItem in prebuffer) {
+                        if (shouldStop()) return false
+                        if (lastPlayedIdx >= 0) {
+                            val prevPauseSec = clauses[lastPlayedIdx].pauseAfterSec
+                            if (prevPauseSec > 0.005f) {
+                                onPcmChunk(floatToPcm16Le(FloatArray((sampleRate * prevPauseSec).toInt())))
+                            }
+                        }
+                        onPcmChunk(bufItem.pcmBytes!!)
+                        lastPlayedIdx = bufItem.idx
                     }
+                    prebuffer.clear()
                 }
-                if (shouldStop()) return false
-                onPcmChunk(pcmChunk)
-                lastPlayedIdx = item.idx
             }
 
             if (!started || shouldStop()) return false
@@ -919,12 +944,12 @@ class NeuralTtsEngineManager private constructor(context: Context) {
         if (peakRms < 1e-4f) return samples
 
         val padNoise = minOf(0.010f, minOf(rms[0], minOf(rms[1], rms[2])))
-        val onsetThr = maxOf(0.0065f, maxOf(padNoise * 2.8f, peakRms * 0.038f))
+        val onsetThr = maxOf(0.0030f, maxOf(padNoise * 2.2f, peakRms * 0.015f))
 
         var firstSpeech = 0
         for (i in 0 until n) {
             if (rms[i] >= onsetThr) {
-                firstSpeech = maxOf(0, i - 2) // ~6 ms pre-ataque intacto
+                firstSpeech = maxOf(0, i - 6) // ~18 ms pre-ataque intacto para no recortar oclusivas (/k/, /t/, /p/)
                 break
             }
         }
@@ -968,11 +993,11 @@ class NeuralTtsEngineManager private constructor(context: Context) {
                     isSystemService = false,
                     shouldStop = { previewToken.get() != token },
                     onStart = { sampleRate ->
-                        val minBufBytes = AudioTrack.getMinBufferSize(
+                        val minBufBytes = (AudioTrack.getMinBufferSize(
                             sampleRate,
                             AudioFormat.CHANNEL_OUT_MONO,
                             AudioFormat.ENCODING_PCM_16BIT
-                        ).coerceAtLeast(8192)
+                        ) * 4).coerceAtLeast(32768)
 
                         val created = AudioTrack.Builder()
                             .setAudioAttributes(
@@ -1112,19 +1137,6 @@ class NeuralTtsEngineManager private constructor(context: Context) {
             }
         }
 
-        if (rawClauses.isEmpty()) return rawClauses
-
-        val first = rawClauses[0]
-        val splitPair = trySplitOpeningPhrase(first.text)
-        if (splitPair != null) {
-            val expanded = ArrayList<StreamingClause>(rawClauses.size + 1)
-            expanded.add(StreamingClause(splitPair.first, 0.01f))
-            expanded.add(StreamingClause(splitPair.second, first.pauseAfterSec))
-            for (i in 1 until rawClauses.size) {
-                expanded.add(rawClauses[i])
-            }
-            return expanded
-        }
         return rawClauses
     }
 
