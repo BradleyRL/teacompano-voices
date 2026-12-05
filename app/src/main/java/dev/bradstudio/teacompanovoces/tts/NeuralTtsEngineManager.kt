@@ -1091,12 +1091,11 @@ class NeuralTtsEngineManager private constructor(context: Context) {
     }
 
     /**
-     * Divide por oraciones y cláusulas, y si la PRIMERA cláusula carece de comas pero tiene >= 7 palabras,
-     * separa un grupo fónico inicial natural de 3-4 palabras para comenzar a sonar en ~110 ms
-     * en cualquier aplicación del teléfono sin pausas artificiales.
+     * Divide únicamente por oraciones (. ! ?) para preservar las pausas breves naturales
+     * de las comas dentro de la misma inferencia sin generar silencios artificiales.
      */
     private fun splitIntoStreamingClauses(rawText: String): List<StreamingClause> {
-        val sentences = rawText
+        return rawText
             .replace("¡", "")
             .replace("¿", "")
             .replace(Regex("\\s+"), " ")
@@ -1104,43 +1103,7 @@ class NeuralTtsEngineManager private constructor(context: Context) {
             .split(Regex("(?<=[.!?])\\s+"))
             .map { it.trim() }
             .filter { it.isNotEmpty() }
-
-        val rawClauses = ArrayList<StreamingClause>(sentences.size * 2)
-        for (s in sentences) {
-            val wordCount = s.split(' ').count { it.isNotBlank() }
-            if (wordCount >= 5 && s.any { it in charArrayOf(',', ';', ':') }) {
-                val subClauses = s.split(Regex("(?<=[,;:])\\s+"))
-                    .map { it.trim() }
-                    .filter { it.isNotEmpty() }
-                var acc = ""
-                for (sub in subClauses) {
-                    val candidate = if (acc.isEmpty()) sub else "$acc $sub"
-                    if (candidate.split(' ').count { it.isNotBlank() } >= 2) {
-                        val endCh = candidate.lastOrNull()
-                        val pause = if (endCh != null && endCh in charArrayOf(',', ';', ':')) 0.05f else 0.11f
-                        rawClauses.add(StreamingClause(candidate, pause))
-                        acc = ""
-                    } else {
-                        acc = candidate
-                    }
-                }
-                if (acc.isNotEmpty()) {
-                    if (rawClauses.isNotEmpty()) {
-                        val prev = rawClauses.removeAt(rawClauses.lastIndex)
-                        val merged = "${prev.text} $acc"
-                        val endCh = merged.lastOrNull()
-                        val pause = if (endCh != null && endCh in charArrayOf(',', ';', ':')) 0.05f else 0.11f
-                        rawClauses.add(StreamingClause(merged, pause))
-                    } else {
-                        rawClauses.add(StreamingClause(acc, 0.11f))
-                    }
-                }
-            } else {
-                rawClauses.add(StreamingClause(s, 0.11f))
-            }
-        }
-
-        return rawClauses
+            .map { StreamingClause(it, 0.11f) }
     }
 
     private fun trySplitOpeningPhrase(clause: String): Pair<String, String>? {
@@ -1301,7 +1264,7 @@ class NeuralTtsEngineManager private constructor(context: Context) {
         private const val SHARED_ESPEAK_DIR = "voz_infantil_es"
         private const val PCM_CACHE_DIR = "aac_pcm_cache_v4"
         private const val CACHE_SCHEMA = "v4"
-        private const val MAX_CACHED_CHARS = 40
+        private const val MAX_CACHED_CHARS = 240
         private const val MIN_MODEL_BYTES = 50_000_000L
         private const val DEFAULT_SAMPLE_RATE = 22050
 
